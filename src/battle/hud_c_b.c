@@ -656,6 +656,9 @@ void HudCombo_SetMessage(s32 side, s32 message) {
 
 /* Starts the text line on a side: the name of entry `text` of the fighter's skill script. */
 void HudCombo_SetText(s32 side, s32 text) {
+#ifdef PORT
+    Port_HudFeed(6, side, text, 0);
+#endif
     gHudCombo->textState[side] = 0;
     gHudCombo->text[side] = text;
 }
@@ -770,7 +773,13 @@ void HudCombo_DrawText(void) {
                     x=120;y=111+side*19;align=0;Port_GsMarker(PORT_2D_LEFT);
                 }
 #endif
+#ifdef PORT
+                Port_GsMarker(0x76); /* part of the combo counter: a mod that hides "combo" hides the name too */
+#endif
                 HudPlaceDraw(HUD_PLACE_COMBO_1+side, BtlText_DrawEntryName(x,y,gHudCombo->text[side],align,alpha));
+#ifdef PORT
+                Port_GsMarker(0x77);
+#endif
             }
         }
     }

@@ -428,10 +428,6 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
     case 0xF0:
         /* transformation: keep the health ratio */
         {
-        s32 oldChara = BtlMember_GetActive(chr)->chara;
-        s32 oldHealth = BtlMember_GetActive(chr)->gauge.health;
-        s32 oldKi = BtlMember_GetActive(chr)->gauge.ki;
-        const s32 onlineBalance = Bt4Balance_UsesOnlineRules();
         m = BtlMember_GetActive(chr);
 #ifdef BT4_TAG_TEAM_EXPANDED
         if (Bt4_ExtraFormsAllowed() && m->chara == chr->newChara && m->costume != chr->newCostume &&
@@ -448,21 +444,11 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
         BtlMember_LoadParams(chr, BtlMember_GetActiveIndex(chr), 0, 0.0f, 0);
         if (!healthRule) {
             g->health = (f32)g->healthMax * ratio + 0.5f;
-            if (oldChara != m->chara && (oldChara == 43 || oldChara == 67 || m->chara == 43 || m->chara == 67)) {
-                g->health = oldHealth + ((m->chara == 43 || m->chara == 67) ? 10000 : -10000);
-            }
             if (BtlParam_GetUnkAD(chr) & 1) g->health += 5000;
             if (BtlParam_GetUnkAD(chr) & 2) g->health += 10000;
-            if (onlineBalance && ((oldChara == 166 && m->chara == 136) || (oldChara == 197 && m->chara == 147))) {
-                g->health = oldHealth + 10000;
-            }
         }
-        if ((BtlParam_GetUnkAD(chr) & 4) || (onlineBalance && oldChara == 197 && m->chara == 147)) {
+        if (BtlParam_GetUnkAD(chr) & 4) {
             g->ki = g->kiMax;
-        } else if ((m->chara == 70 && (oldChara == 94 || (onlineBalance && oldChara >= 91 && oldChara <= 95))) ||
-                   (oldChara == 126 && m->chara == 127) || (oldChara == 199 && m->chara == 200) ||
-                   (!onlineBalance && oldChara == 197 && m->chara == 147)) {
-            g->ki = BtlUtil_Clamp(oldKi, 0, g->kiMax);
         }
 #ifdef BT4_TAG_TEAM_EXPANDED
         g->healthMax += healthBoost;

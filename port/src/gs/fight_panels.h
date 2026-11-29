@@ -46,6 +46,10 @@ typedef struct FpSide {
     unsigned hitSeq;      /* counts each new hit count given */
     int msg;              /* the last event message (0..4) */
     unsigned msgSeq;      /* counts the messages given */
+    int tech;             /* the last technique name given: entry 0..4 of the moves */
+    unsigned techSeq;     /* counts the names given */
+    int exhausted;        /* fighter flag 0xBE: the ki-exhausted state */
+    int kiGoal;           /* the ki that ends it */
     FpMember m[FP_MEMBERS];
 } FpSide;
 

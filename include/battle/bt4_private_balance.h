@@ -388,8 +388,12 @@ static inline const Bt4BalanceRule *Bt4Balance_Rule(s32 id) {
         [229] = {.passive=3, .blastSeconds=19},
         [230] = {.passive=3, .blastSeconds=23},
     };
-    s32 index = id >= 0 && id < 256 ? id : 255;
-    return Bt4Balance_UsesOnlineRules() ? &onlineTrainingRules[index] : &rules[index];
+    /* custom build: the R3 rebalance is off, every fighter gets an empty rule */
+    static const Bt4BalanceRule stock;
+    (void)rules;
+    (void)onlineTrainingRules;
+    (void)id;
+    return &stock;
 }
 
 #endif

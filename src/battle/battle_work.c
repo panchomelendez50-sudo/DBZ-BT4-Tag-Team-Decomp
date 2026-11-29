@@ -701,8 +701,8 @@ s32 Battle_Load(void) {
     TagBattle_Prepare();
 #ifdef PORT
     extern int Port_NetActive(void), Port_NetSpectating(void), Port_DiosViewerActive(void);
-    sOnlineBalance = Battle_GetMode() == BTL_MODE_TRAINING || Port_NetActive() ||
-                     Port_NetSpectating() || TagBattle_Network() || Port_DiosViewerActive();
+    sOnlineBalance = 0; /* custom build: no online/training balance rules */
+    (void)Port_NetActive; (void)Port_NetSpectating; (void)Port_DiosViewerActive;
     { extern void BattleReplay_DiosRandomAtLoad(void); BattleReplay_DiosRandomAtLoad(); }
 #endif
     BtlObj_Init(1);

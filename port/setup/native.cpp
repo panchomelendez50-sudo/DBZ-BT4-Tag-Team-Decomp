@@ -50,6 +50,11 @@ std::string sDataRoot, sDedupeRoot;
 const unsigned int (*sVerify)[2] = kVerify;
 const int *sVerifyCount = kVerifyCount;
 std::vector<Uint8> sPrograms[2];
+// Custom build: a modified B14 Rev2 disc is accepted. It is detected from the disc itself (the programs or the file
+// index differ from the verified ones); the stock CRC and size checks are then skipped for that installation.
+bool sModified;
+const char *kModifiedMark = ".bt4-modified";
+const Uint64 kSlusBytesSpanish = 2115688, kSlusBytesEnglish = 2115696;
 const Uint32 kRomBase = 0x100000, kRomEnd = 0x2FF180;
 #ifdef _WIN32
 const char *kGame = "BT4decomp.exe";
@@ -649,14 +654,22 @@ void step_disc(Iso &iso, const std::string &path) {
     b.add(menu.data(), menu.size());
     const std::string executable = a.hex(), overlay = b.hex();
     sEnglish = executable == "a4776fbadd2d266f42cf559a3530c2e6454d01a3" && overlay == "1d9f8da80c200bb50e7df3210fff30827e5dae9c";
-    if (!sEnglish && (executable != kRomSha1 || overlay != kDbzpSha1)) {
-        throw Stop{"Unsupported BT4 disc profile. Use the LATINO or English B14 Rev2 ISO.\n"
-                   "Both executable and overlay must match one of the verified profiles."};
+    sModified = !sEnglish && (executable != kRomSha1 || overlay != kDbzpSha1);
+    if (sModified) {
+        // The executable's size still has to be that of a B14 Rev2 disc; it also tells the language.
+        if (slus->size != kSlusBytesSpanish && slus->size != kSlusBytesEnglish) {
+            throw Stop{"Unsupported BT4 disc profile. Use the LATINO or English B14 Rev2 ISO,\n"
+                       "or a modification of one that keeps its executable size."};
+        }
+        sEnglish = slus->size == kSlusBytesEnglish;
     }
     sVerify = sEnglish ? kVerifyEng : kVerify;
     sVerifyCount = sEnglish ? kVerifyEngCount : kVerifyCount;
     sPrograms[0] = std::move(rom); sPrograms[1] = std::move(menu);
-    say(sEnglish ? "@ok BT4 B14 Rev2 English: verified programs" : "@ok BT4 B14 Rev2 LATINO: verified programs");
+    if (sModified)
+        say(sEnglish ? "@ok ISO modificada / modified ISO (English base)" : "@ok ISO modificada / modified ISO (base LATINO)");
+    else
+        say(sEnglish ? "@ok BT4 B14 Rev2 English: verified programs" : "@ok BT4 B14 Rev2 LATINO: verified programs");
 }
 
 
@@ -726,10 +739,10 @@ void select_data_root(const std::string &root) {
 void checked_out(Iso &iso, Uint64 off, Uint64 size, const std::string &path,
                  unsigned expectedSize, unsigned expectedCrc, std::vector<Uint8> &buf,
                  const ByteCallback &progress={}) {
-    if (size != expectedSize) throw Stop{"Tamano incompatible en " + path};
-    if (file_crc(path, size, buf, progress) == expectedCrc) return;
+    if (!sModified && size != expectedSize) throw Stop{"Tamano incompatible en " + path};
+    if (!sModified && file_crc(path, size, buf, progress) == expectedCrc) return;
     std::string temp = path + ".part";
-    if(!sDedupeRoot.empty() && path.compare(0,sDataRoot.size(),sDataRoot)==0) {
+    if(!sModified && !sDedupeRoot.empty() && path.compare(0,sDataRoot.size(),sDataRoot)==0) {
         std::string shared=sDedupeRoot+path.substr(sDataRoot.size());
         if(file_crc(shared,expectedSize,buf,progress)==expectedCrc) {
             SDL_RemovePath(temp.c_str());
@@ -742,17 +755,18 @@ void checked_out(Iso &iso, Uint64 off, Uint64 size, const std::string &path,
     SDL_IOStream *f = SDL_IOFromFile(temp.c_str(), "wb");
     if (!f) throw Stop{"No se puede escribir en " + temp};
     Uint32 crc = 0;
+    const Uint64 total = size;
     try {
         while (size) {
             size_t n = size < buf.size() ? (size_t)size : buf.size();
             iso.read(off, buf.data(), n);
             crc = SDL_crc32(crc, buf.data(), n);
             if (SDL_WriteIO(f, buf.data(), n) != n) throw Stop{"No se pudo guardar " + temp};
-            off += n; size -= n; if(progress)progress(expectedSize-size);check_cancel();
+            off += n; size -= n; if(progress)progress(total-size);check_cancel();
         }
     } catch (...) { SDL_CloseIO(f); throw; }
     if (!SDL_CloseIO(f)) throw Stop{"No se pudo cerrar " + temp};
-    if (crc != expectedCrc) throw Stop{"Los datos de la ISO no coinciden con BT4 B14 Rev2: " + path};
+    if (!sModified && crc != expectedCrc) throw Stop{"Los datos de la ISO no coinciden con BT4 B14 Rev2: " + path};
     if (!SDL_RenamePath(temp.c_str(), path.c_str())) throw Stop{"No se pudo finalizar " + path};
 }
 
@@ -764,13 +778,23 @@ void step_data(Iso &iso, const std::string &root) {
     iso.read(index->offset, db.data(), db.size());
     Sha1 hash; hash.add(db.data(), db.size());
     const char *indexHash = sEnglish ? "145837274421c39ae7eedc3fa1b697d4212541c2" : "989ee93cbd31508717bc245793c1e89c50109e0f";
-    if (hash.hex() != indexHash) throw Stop{"DBZ4.BIN does not match the selected BT4 B14 Rev2 profile."};
+    if (hash.hex() != indexHash) sModified = true;
     std::string data = sDataRoot.empty() ? root + "gamedata/" : sDataRoot;
     SDL_CreateDirectory(data.c_str());
     int entry = 0;
     ExtractionProgress progress;
     progress.count=sVerifyCount[0]+sVerifyCount[1]+sVerifyCount[2]+sVerifyCount[3]+sizeof(kVerifyLoose)/sizeof(kVerifyLoose[0]);
     for(int i=0;i<progress.count;++i)progress.total+=sVerify[i][0];
+    const std::string mark = data + kModifiedMark;
+    SDL_RemovePath(mark.c_str());
+    if (sModified) { // the stock sizes no longer apply: the progress bar takes the sizes on this disc
+        progress.total = 0;
+        for (int part = 0; part < 4; part++) {
+            char name[64]; snprintf(name, sizeof(name), "DATA/PZS4US%d.AFS", part);
+            if (const IsoFile *a = iso.find(name)) progress.total += a->size;
+        }
+        for (const char *loose : kVerifyLoose) if (const IsoFile *f = iso.find(loose + 5)) progress.total += f->size;
+    }
     say("@activity extract");progress.emit(0,true);
     auto extract = [&](Uint64 offset,Uint64 bytes,const std::string &path) {
         Uint64 high=0;
@@ -818,7 +842,13 @@ void step_data(Iso &iso, const std::string &root) {
         extract(f->offset,f->size,path);
         entry++;
     }
-    say("@ok " + std::to_string(progress.files) + " BT4 files extracted and verified with CRC-32");
+    if (sModified) {
+        // The game and later runs of this program read this: the data is a modified disc's, accepted on purpose.
+        if (!SDL_SaveFile(mark.c_str(), "modified\n", 9)) throw Stop{"No se pudo guardar " + mark};
+        say("@ok " + std::to_string(progress.files) + " archivos extraidos (ISO modificada, sin comparar CRC)");
+    } else {
+        say("@ok " + std::to_string(progress.files) + " BT4 files extracted and verified with CRC-32");
+    }
 }
 
 // Recompute only the small native-table fingerprint, using the strictly verified
@@ -922,6 +952,10 @@ void step_test(const std::string &root) {
     if (text.find("battle finished") == std::string::npos) {
         size_t end = text.find_last_not_of("\r\n"), begin = end == std::string::npos ? std::string::npos : text.rfind('\n', end);
         std::string last = end == std::string::npos ? "no output" : text.substr(begin == std::string::npos ? 0 : begin + 1, end - (begin == std::string::npos ? 0 : begin + 1) + 1);
+        if (sModified) {
+            say("@skip AVISO: la pelea de prueba no termino. Revisa net_session/setup/install.log");
+            return;
+        }
         throw Stop{"The game's demo fight did not finish. Its last line was:\n" + last + "\nThe full output is in net_session/setup/install.log."};
     }
     say("@ok the demo fight ran to its end");
@@ -1061,10 +1095,13 @@ bool installed_language(const std::string &root,bool english){
     const int *counts=english?kVerifyEngCount:kVerifyCount;
     const unsigned int (*verify)[2]=english?kVerifyEng:kVerify;
     int offset=counts[0]+counts[1]+counts[2]+counts[3],checked=0;std::vector<Uint8> buf(1024*1024);
+    const bool modified=SDL_GetPathInfo((data+kModifiedMark).c_str(),NULL);
     for(int i=0;i<(int)(sizeof(kVerifyLoose)/sizeof(kVerifyLoose[0]));++i){
         std::string relative=kVerifyLoose[i];
         if(relative=="disc/SLUS_219.78"||relative=="disc/BIN/DBZ4.BIN"||relative=="disc/BIN/DBZP.BIN"){
-            if(file_crc(data+relative,verify[offset+i][0],buf)!=verify[offset+i][1])return false;++checked;
+            const bool good=modified?SDL_GetPathInfo((data+relative).c_str(),NULL)
+                                    :file_crc(data+relative,verify[offset+i][0],buf)==verify[offset+i][1];
+            if(!good)return false;++checked;
         }
     }
     return checked==3;

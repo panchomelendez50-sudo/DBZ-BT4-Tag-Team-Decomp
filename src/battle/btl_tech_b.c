@@ -113,13 +113,7 @@ s32 BtlParam_GetUnk72(BtlTechBChr *chr) {
 
 /* Parameter +0x74: attack charge rate at gauge 0 (BtlAct_GetChargeRate); x1.2 with ability 0x4A. */
 f32 BtlParam_GetChargeRateA(BtlTechBChr *chr) {
-    BtlTechBObj *obj = BtlChar_GetObj(chr);
-    f32 v = obj->param->chargeRateA;
-    if (Bt4Balance_UsesOnlineRules()) {
-        if (obj->chara == 133 || obj->chara == 190 || obj->chara == 200 || obj->chara == 209) v = 1.25f;
-    } else if (obj->chara >= 131 && obj->chara <= 133) {
-        v = 0.9f;
-    }
+    f32 v = BtlChar_GetObj(chr)->param->chargeRateA;
 
     if (BtlMember_HasAbility(chr, 0x4A)) {
         v *= 1.2f;
@@ -129,19 +123,12 @@ f32 BtlParam_GetChargeRateA(BtlTechBChr *chr) {
 
 /* Parameter +0x78: attack charge rate at a full gauge. */
 f32 BtlParam_GetChargeRateB(BtlTechBChr *chr) {
-    BtlTechBObj *obj = BtlChar_GetObj(chr);
-    if (obj->chara == 133 || obj->chara == 190 || obj->chara == 209 ||
-        (Bt4Balance_UsesOnlineRules() ? obj->chara == 200 : (obj->chara == 131 || obj->chara == 132))) {
-        return 4.31f;
-    }
-    return obj->param->chargeRateB;
+    return BtlChar_GetObj(chr)->param->chargeRateB;
 }
 
 /* Parameter +0x7C: multiplier of the damage this character takes (BtlMember_Damage). */
 f32 BtlParam_GetDamageTakenScale(BtlTechBChr *chr) {
-    BtlTechBObj *obj = BtlChar_GetObj(chr);
-    if (obj->chara == 92 || obj->chara == 194) return 0.95f;
-    return obj->param->damageTaken * (100 - Bt4Balance_Rule(obj->chara)->defense) / 100.0f;
+    return BtlChar_GetObj(chr)->param->damageTaken;
 }
 
 /* Seconds the fighter +0x99C gauge takes to fill: parameter +0x64, / 1.2 (ability 0x34), then x2 (0x1B) or / 0.8 (0x35). */
@@ -240,24 +227,8 @@ s32 BtlKiBlast_ScaleDamageByAbility(BtlTechBChr *chr, s32 damage, s32 kind) {
     }
 #ifdef BT4_TAG_TEAM_EXPANDED
     BtlTechBObj *obj = BtlChar_GetObj(chr);
-    if (obj->param->unk0[2] != 4 && !Bt4Balance_Rule(obj->chara)->excludeKi) {
-        damage += damage / 2;
-    }
-    if (obj->chara == 54) damage += damage / 10;
-    if (obj->chara == BT4_CELL_PERFECT) damage = damage * 3 / 10;
-    /* Projectile kinds 4-7 are dash shots, 8-11 are vertical shots, and 12 is the combo volley. */
-    if (kind == 12) {
-        damage /= 2;
-    } else {
-        damage = damage * ((kind >= 4 && kind <= 11) ? 120 : 70) / 100;
-    }
-    if (obj->chara == 28) damage = damage * 85 / 100; /* Chiaotzu */
-    const Bt4BalanceRule *balance = Bt4Balance_Rule(obj->chara);
-    if (kind == 0 || kind == 4 || kind == 8) {
-        damage = damage * (100 + balance->blastDamagePercent) / 100;
-        if (kind == 8) damage = damage * (100 + balance->risingShotDamagePercent) / 100;
-    } else if ((kind >= 1 && kind <= 3) || (kind >= 5 && kind <= 7)) {
-        damage = damage * (100 + balance->chargedBlastDamagePercent) / 100;
+    if (obj->chara == BT4_CELL_PERFECT) {
+        damage = damage * 3 / 10;
     }
 #endif
     return damage;
@@ -1042,10 +1013,8 @@ u32 BtlSuper_GetFlags(BtlTechBChr *chr, s32 slot) {
     BtlSuperData *tbl = obj->super;
 
     slot -= 2;
-    if (slot == 2 && (obj->chara == 1 || (obj->chara == 108 && Bt4Balance_UsesOnlineRules()))) return tbl->flags[slot] | 1u;
 #ifdef BT4_TAG_TEAM_EXPANDED
-    if (slot == 0 && ((obj->chara == BT4_YAJIROBE && tbl->id[slot] == 419) ||
-                      (obj->chara == 150 && tbl->id[slot] == 460))) {
+    if (slot == 0 && obj->chara == BT4_YAJIROBE && tbl->id[slot] == 419) {
         return tbl->flags[slot] & ~1u;
     }
 #endif
@@ -1065,9 +1034,6 @@ s32 BtlSuper_GetUnk1E(BtlTechBChr *chr, s32 slot) {
 /* Table +0x24 (seconds). */
 f32 BtlSuper_GetShotTime(BtlTechBChr *chr, s32 slot) {
     BtlTechBObj *obj = BtlChar_GetObj(chr);
-    if (slot == 3 && obj->chara == 150 && obj->super->id[1] == 668) {
-        return 0.6f; /* Toppo: six extra battle ticks, still a short rush. */
-    }
     return obj->super->shotTime[slot - 2];
 }
 
@@ -1222,18 +1188,6 @@ s32 BtlSuper_GetBaseDamage(BtlTechBChr *chr, s32 slot, s32 total) {
     case 4:
         damage *= BtlStat_GetUltimateDamageScale(chr);
         break;
-    }
-    {
-        const Bt4BalanceRule *rule = Bt4Balance_Rule(obj->chara);
-        s32 idx = slot - 2;
-        if (idx >= 0 && idx < 2 && rule->damage[idx]) {
-            damage = rule->damage[idx] * (BtlStat_GetBlast2DamageScale(chr) / BtlStat_EvalCurve(0, 9));
-        }
-        if (rule->superScale[idx] > 0) {
-            damage = damage * (100 + rule->superScale[idx]) * 83 / 10000;
-        }
-        damage = damage * (100 + rule->damagePercent[idx]) / 100;
-        if (slot == 3) damage = damage * (100 + rule->feedbackSuper2Percent) / 100;
     }
     if (!total) {
         damage /= BtlSuper_GetHitCount(chr, slot);
@@ -1755,7 +1709,7 @@ s32 BtlSkill_GetHealthChange(BtlTechBChr *chr, s32 slot) {
 /* Ki the skill gives (negative: takes). */
 s32 BtlSkill_GetKiChange(BtlTechBChr *chr, s32 slot) {
     BtlTechBObj *obj = BtlChar_GetObj(chr);
-    return obj->chara == 1 && slot == 1 ? 60000 : obj->skill->ki[slot];
+    return obj->skill->ki[slot];
 }
 
 /* Table +0xB8: second timed value (BtlSkill_Apply). */

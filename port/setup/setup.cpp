@@ -63,6 +63,7 @@ static bool sRelease;
 static bool sPackage=false;
 static int sUiLanguage=0; // Spanish, English, Portuguese (Brazil)
 static int sInstallMask=1,sPackagePercent=0;
+static bool sSelfTestWarning; // custom build: the demo fight of a modified disc did not finish
 static std::string sGithubCode, sActivity;
 static bool sInstallTexturePack=false, sInstallPtbrPack=false;
 static bool sTextureMaintenance=false;
@@ -202,7 +203,7 @@ static void reset_rows() {
     if(sRelease&&(sInstallMask==3||sInstallPtbrPack)){titles.push_back("Language package");titles.push_back("Self-test");}
     if(sRelease&&sInstallTexturePack)titles.push_back("Texture pack");
     if(sRelease&&sInstallPtbrPack)titles.push_back("Portuguese (Brazil) language pack");
-    sPackage=false;sPackagePercent=0;sGithubCode.clear();sActivity.clear();
+    sPackage=false;sPackagePercent=0;sGithubCode.clear();sActivity.clear();sSelfTestWarning=false;
     sRows.assign(titles.size(), StepRow());
     for (size_t i = 0; i < titles.size(); i++) {
         sRows[i].title = titles[i];
@@ -355,6 +356,7 @@ static void event(const std::string &line) {
         cur->state = kind == "ok" ? OK : kind == "skip" ? SKIPPED : FAILED;
         cur->end = SDL_GetTicks();
         cur->detail = kind == "fail" ? "" : text;
+        if (kind == "skip" && text.rfind("AVISO", 0) == 0) sSelfTestWarning = true;
         if (kind != "fail") { // (a failure is said by the page that comes up)
             news(cur->title + (kind == "ok" ? " done" : " skipped") + (text.empty() ? "" : ": " + text));
         }
@@ -767,6 +769,10 @@ static void page_done() {
     else heading(L("BT4 está listo","BT4 is ready","BT4 está pronto"),sInstallPtbrPack?L("Português (Brasil) instalado.","Portuguese (Brazil) installed.","Português (Brasil) instalado."):sInstallMask==3?L("Español e inglés instalados.","Spanish and English installed.","Espanhol e inglês instalados."):sInstallMask==2?L("Inglés instalado.","English installed.","Inglês instalado."):L("Español instalado.","Spanish installed.","Espanhol instalado."));
     if(sInstallPtbrPack)ImGui::TextWrapped("%s",L("Português (Brasil) instalado y disponible en Idioma del juego.","Português (Brasil) installed and available under Game language.","Português (Brasil) instalado e disponível em Idioma do jogo."));
     if(sInstallTexturePack)ImGui::TextWrapped("%s",L("El paquete HD está en la carpeta textures.","The HD pack is in the textures folder.","O pacote HD está na pasta textures."));
+    if(!sTextureMaintenance&&file_exists((sRoot+"gamedata/.bt4-modified").c_str()))
+        ImGui::TextWrapped("%s",L("ISO modificada: sus datos se instalaron sin compararlos con la versión original. El juego en línea no está disponible.","Modified ISO: its data was installed without comparing it with the original. Online play is not available.","ISO modificada: os dados foram instalados sem comparar com o original. O jogo online não está disponível."));
+    if(sSelfTestWarning)
+        ImGui::TextWrapped("%s",L("Aviso: la pelea de prueba no terminó. Revisá net_session/setup/install.log si el juego falla.","Warning: the test fight did not finish. Check net_session/setup/install.log if the game fails.","Aviso: a luta de teste não terminou. Confira net_session/setup/install.log se o jogo falhar."));
     bottom_row(2);
     if(big_button(L("Volver","Back","Voltar"),false))sPage=PAGE_PICK;
     ImGui::SameLine();if(big_button(L("Jugar","Play","Jogar"),true))play_game();

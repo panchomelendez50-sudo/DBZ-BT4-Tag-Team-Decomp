@@ -319,6 +319,11 @@ static void read_side(FpState *st, int side) {
         s->promptShown = Port_HudPromptVisible(side);
     }
     s->chargeHeld = BtlInput_IsHeld(chr, BTLB_CHARGE) != 0;
+    {
+        extern int BtlSide_GetParamUnk2C(int actor);
+        s->exhausted = BtlChar_TestFlag(chr, 0xBE) != 0;
+        s->kiGoal = BtlSide_GetParamUnk2C(actor);
+    }
     s->cpu = BattleSide_IsCpu(actor) != 0;
 #ifdef BT4_TAG_TEAM_EXPANDED
     {extern int TagFusion_Controller(int);if(TagBattle_Active())s->cpu=BattleSide_IsCpu(TagFusion_Controller(actor))!=0;}
@@ -346,6 +351,8 @@ static struct {
     int timer, timerClock, timerSet;
     int statMask[2], statUp[2], hits[2], damage[2], msg[2];
     unsigned hitSeq[2], msgSeq[2];
+    int tech[2];
+    unsigned techSeq[2];
 } sFeed = {0, 1, 0, {0, 0}, {0, 0}, {0, 0}, {-1, -1}, {0, 0}, {0, 0}, {0, 0}};
 
 void Port_HudFeed(int kind, int side, int a, int b) {
@@ -363,6 +370,7 @@ void Port_HudFeed(int kind, int side, int a, int b) {
         break;
     case 4: sFeed.damage[side] = a; break;
     case 5: sFeed.msg[side] = a; sFeed.msgSeq[side]++; break;
+    case 6: sFeed.tech[side] = a; sFeed.techSeq[side]++; break;
     }
 }
 
@@ -401,6 +409,8 @@ void PortPanels_GameTick(void) {
             st.side[s].hitSeq = sFeed.hitSeq[s];
             st.side[s].msg = sFeed.msg[s];
             st.side[s].msgSeq = sFeed.msgSeq[s];
+            st.side[s].tech = sFeed.tech[s];
+            st.side[s].techSeq = sFeed.techSeq[s];
         }
     }
     __atomic_add_fetch(&sSeq, 1, __ATOMIC_ACQ_REL);

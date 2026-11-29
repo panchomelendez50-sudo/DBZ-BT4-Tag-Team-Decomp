@@ -36,8 +36,7 @@ enum {
 
 #ifdef BT4_TAG_TEAM_EXPANDED
 static inline s32 Bt4_ExtraFormsAllowed(void) {
-    extern int Port_RankedActive(void);
-    return !Port_RankedActive();
+    return 0; /* custom build: no added transformations */
 }
 #endif
 

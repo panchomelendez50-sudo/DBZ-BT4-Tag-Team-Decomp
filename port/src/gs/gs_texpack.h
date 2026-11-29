@@ -14,8 +14,11 @@ typedef struct TexPackImage {
     uint32_t bytes[TEXPACK_MAX_LEVELS];
 } TexPackImage;
 
+void TexPack_UseExtra(int on); /* before TexPack_Init: whether textures_extra is loaded */
 void TexPack_Init(void);  /* looks through the folder once */
 int TexPack_Count(void);
+int TexPack_ExtraCount(void);  /* those of them found in textures_extra */
+int TexPack_ExtraFolder(void); /* 1 if that folder is there */
 /* The replacement for the texture the GS registers describe (as it lies in GS memory now), or -1. *maxAlpha: the largest
    alpha byte the original texture has. The game uses bit 7 of the alpha it writes into the picture as a mask for
    later draws (a texture whose alpha stays at 0x7F never sets it); a replacement's alpha is redrawn and compressed

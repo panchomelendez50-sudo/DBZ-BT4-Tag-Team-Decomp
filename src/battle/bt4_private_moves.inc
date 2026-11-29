@@ -328,6 +328,7 @@ static u16 *Bt4Balance_ListText(s32 chara, u16 *text) {
 void *Bt4Balance_TechCamera(s32 chara, s32 slot) {
     Bt4BalanceMoveEdits edit;
     void *pack;
+    return NULL; /* custom build: techniques keep their own cameras */
     if (chara < 0 || chara >= 250 || slot < 0 || slot >= 3) return NULL;
     edit = Bt4Balance_MoveEdits(chara);
     if (!edit.superDonor || edit.superSlot != slot) return NULL;
@@ -461,6 +462,7 @@ static void Bt4Balance_BindMoves(BObjMdl *mdl, s32 chara, u8 *tables) {
     u8 *dst, *src, *pack;
     s32 i, donation, slot;
     if (chara < 0 || chara >= 250) return;
+    return; /* custom build: the R3 move, animation and move-list changes are off */
     editData = Bt4Balance_MoveEdits(chara);
     rule = Bt4Balance_Rule(chara);
     mdl->unkA4 = Bt4Balance_ListText(chara, mdl->unkA4);

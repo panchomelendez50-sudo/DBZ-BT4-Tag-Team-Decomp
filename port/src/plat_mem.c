@@ -503,6 +503,16 @@ static void Port_LoadGameData(void) {
            A signed update replaces that file with the release reference. Accept
            that difference only for an exactly verified Spanish/English BT4 base,
            using the same program-file checks as online compatibility. */
+        /* Custom build: an installation made from a modified disc carries a mark, and starts with its own data. */
+        snprintf(path, sizeof(path), "%s/.bt4-modified", root);
+        {
+            FILE *mark = fopen(path, "rb");
+            if (mark != NULL) {
+                fclose(mark);
+                fprintf(stderr, "bt4: modified disc installation: data table checksum accepted\n");
+                return;
+            }
+        }
         if (Port_BuildIdentity(NULL) != 1) {
             data_fail(Port_BuildIdentitySummary(), NULL);
         }

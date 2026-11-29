@@ -44,6 +44,10 @@
 typedef struct ZipPack { mz_zip_archive zip; SDL_IOStream *io; } ZipPack;
 static ZipPack sZip[32];
 static int sZipCount;
+static uint32_t sExtraCount; /* custom build: how many came from textures_extra */
+static int sExtraOn = 1;
+
+void TexPack_UseExtra(int on) { sExtraOn = on; }
 
 typedef struct Entry {
     uint64_t tex, clut;
@@ -199,6 +203,25 @@ static SDL_EnumerationResult SDLCALL walk(void *userdata, const char *dir, const
     return SDL_ENUM_CONTINUE;
 }
 
+/* Custom build: replacements in the folder `textures_extra` next to the program come before the pack's own (the first
+   one found under a name is used). TexPack_UseExtra(0) before TexPack_Init leaves them out (the menu's
+   "textures_extra" setting, from the next start). */
+static int extra_folder(char *out, size_t size) {
+    const char *base = SDL_GetBasePath();
+    SDL_PathInfo at;
+    SDL_snprintf(out, size, "%stextures_extra/", base ? base : "");
+    return SDL_GetPathInfo(out, &at) && at.type == SDL_PATHTYPE_DIRECTORY;
+}
+
+int TexPack_ExtraCount(void) {
+    return (int)sExtraCount;
+}
+
+int TexPack_ExtraFolder(void) {
+    char path[2048];
+    return extra_folder(path, sizeof(path));
+}
+
 void TexPack_Init(void) {
     char nextToProgram[2048];
     const char *root = getenv("BT3_TEXTURES");
@@ -216,7 +239,10 @@ void TexPack_Init(void) {
     uint32_t i, dup = 0;
     SDL_PathInfo info;
 
-    if (root[0] == '\0' || !SDL_GetPathInfo(root, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+    char extra[2048];
+    int useExtra = sExtraOn && extra_folder(extra, sizeof(extra));
+    int useRoot = root[0] != '\0' && SDL_GetPathInfo(root, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+    if (!useRoot && !useExtra) {
         free(dir);
         return;
     }
@@ -228,7 +254,13 @@ void TexPack_Init(void) {
         char portuguese[2048];SDL_snprintf(portuguese,sizeof(portuguese),"%s/textures/",getenv("BT4_PTBR_ROOT"));
         SDL_EnumerateDirectory(portuguese,walk,NULL);
     }
-    {
+    if (useExtra) {
+        uint32_t before = sCount;
+        SDL_EnumerateDirectory(extra, walk, NULL);
+        sExtraCount = sCount - before;
+        fprintf(stderr, "bt3: texture pack: %u extra textures in %s\n", sExtraCount, extra);
+    }
+    if (useRoot) {
         char selected[4096];SDL_PathInfo selectedInfo;
         SDL_snprintf(selected,sizeof(selected),"%s%s",dir,BT4_TEXTURE_ARCHIVE);
         /* The managed R3 archive replaces the preceding pack as a whole.

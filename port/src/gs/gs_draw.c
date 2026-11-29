@@ -3395,6 +3395,7 @@ renderer_ready:
     sHudLayout = sHudLayout < 0 || sHudLayout > 2 ? 0 : sHudLayout;
     gPortVoicePercent = Port_Setting("voices", gPortSePercent); /* (one slider before 0.1.30: what it was set to) */
     gPortStagePercent = Port_Setting("stage_sounds", gPortSePercent);
+    TexPack_UseExtra(Port_Setting("textures_extra", 1) != 0);
     TexPack_Init();
     return 1;
 }

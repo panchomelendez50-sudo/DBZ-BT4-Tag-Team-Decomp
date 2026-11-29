@@ -196,10 +196,16 @@ static void f1_language_set(int language) {
     Port_SettingsWrite();
 }
 
+extern "C" int TexPack_ExtraCount(void); // gs_texpack.c
+extern "C" int TexPack_ExtraFolder(void);
+
 static const char *f1_text(const char *english) {
     struct Row { const char *en, *es, *pt; };
     static const Row rows[] = {
 #include "mods_locale.inc"
+        {"Extra textures (restart required)", "Texturas extra (requiere reiniciar)", "Texturas extras (requer reinicialização)"},
+        {"Replacement textures from the folder \"textures_extra\" next to the game; they come before the texture pack's.\nThe texture pack setting must be on to see them.", "Texturas de la carpeta \"textures_extra\" junto al juego; tienen prioridad sobre las del paquete.\nEl paquete de texturas debe estar activado para verlas.", "Texturas da pasta \"textures_extra\" ao lado do jogo; têm prioridade sobre as do pacote.\nO pacote de texturas precisa estar ativado para vê-las."},
+        {"Loaded now: %d", "Cargadas ahora: %d", "Carregadas agora: %d"},
         {"Settings", "Ajustes", "Configurações"},
         {"Video", "Vídeo", "Vídeo"},
         {"Effects", "Efectos", "Efeitos"},
@@ -2034,6 +2040,17 @@ static void video_tab(PortVideo &v) {
         ImGui::Checkbox(f1_text("Texture pack (none found)"), &off);
         ImGui::EndDisabled();
         ImGui::SetItemTooltip(f1_text("Put a ZIP pack or PNG/DDS files (PCSX2 naming) into the \"textures\" folder next to the game."));
+    }
+    if (TexPack_ExtraFolder()) {
+        bool on = Port_Setting("textures_extra", 1) != 0;
+        if (ImGui::Checkbox(f1_text("Extra textures (restart required)"), &on)) {
+            Port_SettingSave("textures_extra", on);
+            Port_SettingsWrite();
+        }
+        ImGui::SetItemTooltip("%s", f1_text("Replacement textures from the folder \"textures_extra\" next to the game; they come before the texture pack's.\n"
+                                            "The texture pack setting must be on to see them."));
+        ImGui::SameLine();
+        ImGui::TextDisabled(f1_text("Loaded now: %d"), TexPack_ExtraCount());
     }
 }
 
