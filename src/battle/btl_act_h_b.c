@@ -655,6 +655,30 @@ void BtlActChange_Finish(BtlActHChr *chr) {
 }
 
 /*
+ * Custom build: the shortest time a transformation may take before it moves on to its closing animation, so that the
+ * PC's fast loading does not cut the animation and the line. Setting "transform_min", in half seconds (0: off).
+ * Not applied online, where both machines must play the same frames.
+ */
+static s32 BtlActChange_HeldLongEnough(BtlActHChr *chr) {
+#ifdef PORT
+    extern int Port_Setting(const char *name, int def);
+    extern int Port_NetActive(void), Port_NetSpectating(void), TagBattle_Network(void);
+    s32 half;
+
+    if (Port_NetActive() || Port_NetSpectating() || TagBattle_Network()) {
+        return 1;
+    }
+    half = Port_Setting("transform_min", 4);
+    if (half > 12) {
+        half = 12;
+    }
+    return chr->actionFrame >= half * 15; /* 30 frames a second */
+#else
+    return 1;
+#endif
+}
+
+/*
  * 0xEC: transformation. Lead-in 0x177 (camera cut 4), loop 0x178 until the model is in memory, closing 0x179
  * (camera cut 6, voice 0x22). Pushes back with BtlActChange_PushBack during the lead-in and the loop.
  */
@@ -709,7 +733,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
             BtlActChange_PushBack(chr);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 Bt4_SpendTransformKi(chr, chr->form.cost);
                 BtlChange_SetReady(chr->player);
@@ -801,7 +825,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
             break;
         case 0x190:
             BtlAnim_AdvanceLoop(chr, 0);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x191, 0.0f);
                 /* Removed by BT4 at 0x1FE4CC. */
                 BtlChange_SetReady(chr->player);
@@ -866,7 +890,7 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
         switch (BtlAnim_GetId(chr)) {
         case 0x1A4:
             if (BtlAnim_Advance(chr, 0)) {
-                if (BtlChange_IsLoadedFor(chr->player)) {
+                if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                     BtlAnim_Request(chr, 0x179, 0.0f);
                     Bt4_SpendTransformKi(chr, chr->form.cost);
                     BtlChange_SetReady(chr->player);
@@ -1078,7 +1102,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         case 0x178:
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 Bt4_SpendTransformKi(chr, chr->form.cost);
                 BtlChange_SetReady(chr->player);

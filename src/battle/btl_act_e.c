@@ -1667,7 +1667,7 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
             /* A cancelled QTE must not retain its vanished/placement state. */
             BtlChar_ClearFlag(chr, 0xB);
             extern s32 BtlParam_CanFly(BtlActEChr *);
-            if (Bt4Balance_UsesOnlineRules() && BtlAnim_GetId(chr) == 0x175 &&
+            if (BtlAnim_GetId(chr) == 0x175 && /* custom build: in every mode */
                 BtlParam_CanFly(chr) && BtlAct_GetRequested(chr) == 0xB) {
                 BtlChar_GetPos(chr)->unk9C = 0.0f;
                 BtlChar_SetHeldFlag(chr, 0xE);

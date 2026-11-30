@@ -347,6 +347,11 @@ static const char *f1_text(const char *english) {
         {"Show frame rate, and the connection in an online match", "Mostrar FPS y conexión durante una partida en línea", "Mostrar FPS e conexão durante uma partida online"},
         {"Texture pack (none found)", "Paquete de texturas (no se encontró ninguno)", "Pacote de texturas (nenhum encontrado)"},
         {"Weather amount", "Intensidad del clima", "Intensidade do clima"},
+        {"My version", "Mi versión", "Minha versão"},
+        {"Darker stage in Max Power", "Escenario oscuro en Max Power", "Cenário escuro no Max Power"},
+        {"How much the stage darkens while a fighter is in Max Power. 0: off.", "Cuánto se oscurece el escenario mientras un luchador está en Max Power. 0: apagado.", "Quanto o cenário escurece enquanto um lutador está em Max Power. 0: desligado."},
+        {"Minimum transformation time", "Duración mínima de transformación", "Duração mínima da transformação"},
+        {"A transformation lasts at least this long, so that its animation and line are not cut. 0: off.\nNot used online.", "Una transformación dura al menos este tiempo, para que no se corten su animación ni su diálogo. 0: apagado.\nNo se usa online.", "Uma transformação dura pelo menos esse tempo, para não cortar a animação nem a fala. 0: desligado.\nNão é usado online."},
         {"Full", "Completo", "Completo"},
         {"Light", "Suave", "Leve"},
         {"Glow strength", "Intensidad del resplandor", "Intensidade do brilho"},
@@ -2092,6 +2097,21 @@ static void effects_tab(PortVideo &v) {
     if (ImGui::Checkbox(f1_text("Sharp stage blur"), &sharp)) { v.sharpBlur = sharp; }
     ImGui::SetItemTooltip(f1_text("On: the stage's blur keeps the detail of the internal resolution (crisper, as other\n"
                            "emulators show it upscaled). Off: as soft as the PlayStation 2 draws it. No difference at 1x."));
+
+    ImGui::SeparatorText(f1_text("My version"));
+    int dark = Port_Setting("mp_dark", 50);
+    if (ImGui::SliderInt(f1_text("Darker stage in Max Power"), &dark, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        Port_SettingSave("mp_dark", dark);
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) { Port_SettingsWrite(); }
+    ImGui::SetItemTooltip("%s", f1_text("How much the stage darkens while a fighter is in Max Power. 0: off."));
+    int half = Port_Setting("transform_min", 4);
+    float seconds = half * 0.5f;
+    if (ImGui::SliderFloat(f1_text("Minimum transformation time"), &seconds, 0.0f, 6.0f, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) {
+        Port_SettingSave("transform_min", (int)(seconds * 2.0f + 0.5f));
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) { Port_SettingsWrite(); }
+    ImGui::SetItemTooltip("%s", f1_text("A transformation lasts at least this long, so that its animation and line are not cut. 0: off.\nNot used online."));
 }
 
 // ---- the automatic update (gs/net_update.c) ----

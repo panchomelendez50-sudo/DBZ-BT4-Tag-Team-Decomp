@@ -641,6 +641,50 @@ void StgFx_Term(void) {
     gStgFx = NULL;
 }
 
+#ifdef PORT
+/* Custom build: while any fighter is in Max Power the stage darkens, more softly than for an attack. Drawn over the
+   stage and under the fighters; where an attack already darkens it (tint slot 0) only the difference is added. It only
+   draws. Setting "mp_dark", 0..100 (0: off). */
+static f32 sMaxPowerDark;
+
+static void StgMaxPowerDark_Draw(void) {
+    extern int Port_Setting(const char *name, int def);
+    extern s32 BtlChar_GetCount(void);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_TestFlag(void *chr, s32 flag);
+    StgTint *attack = &gStgTint.slot[0];
+    f32 goal = 0.0f;
+    s32 strength = Port_Setting("mp_dark", 50);
+    s32 i;
+    Vec4 color;
+
+    if (strength > 100) {
+        strength = 100;
+    }
+    for (i = 0; i < BtlChar_GetCount(); i++) {
+        if (BtlChar_TestFlag(BtlChar_Get(i), 6)) { /* powered up */
+            goal = strength * 0.8f; /* 100: alpha 80 of 128; an attack goes to 100 */
+        }
+    }
+    if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) { /* about half a second in, one second out */
+        if (sMaxPowerDark < goal) {
+            sMaxPowerDark = sMaxPowerDark + 4.0f < goal ? sMaxPowerDark + 4.0f : goal;
+        } else if (sMaxPowerDark > goal) {
+            sMaxPowerDark = sMaxPowerDark - 2.0f > goal ? sMaxPowerDark - 2.0f : goal;
+        }
+    }
+    color.x = color.y = color.z = 0.0f;
+    color.w = sMaxPowerDark;
+    if (attack->flags & STG_TINT_ON) {
+        StgTint_CalcColor(attack);
+        color.w -= attack->color.w;
+    }
+    if (color.w > 0.001f) {
+        GfxPost_DrawTintRect(0x44, &color);
+    }
+}
+#endif
+
 /* First draw pass (after the scene): steps the tints, then the depth-based filters the stage turns on. */
 void StgFx_DrawPre(void) {
     if (*gStgFx == 0) {
@@ -661,6 +705,9 @@ void StgFx_DrawPre(void) {
             StgHaze_DrawAll();
         }
         StgTint_DrawBack();
+#ifdef PORT
+        StgMaxPowerDark_Draw();
+#endif
     }
 }
 
@@ -720,6 +767,9 @@ void StgTint_Reset(void) {
     s32 i;
 
     work->unk180 = 0;
+#ifdef PORT
+    sMaxPowerDark = 0.0f;
+#endif
     for (i = 0; i < STG_TINT_COUNT; i++) {
         StgTint *tint = &work->slot[i];
 
