@@ -74,6 +74,7 @@ extern int BtlSkill_GetBlastCost(void GAME_PTR chr, int slot);
 extern void GAME_PTR BtlChar_GetObj(void GAME_PTR chr);
 #define BTLB_CHARGE 0x200
 #define OBJ_NAMES 0xBC
+#define OBJ_FLAGS 0xA40 /* bit 0x40000: tinted red (Kaioken), as the game's HUD tints the face */
 
 /* The name of entry n of a name list (u16 text: lines "xx[&NNN]*...name" after a first character): UTF-8 */
 static void entry_name(const uint16_t *p, int n, char *out, int size) {
@@ -332,6 +333,7 @@ static void read_side(FpState *st, int side) {
         uint8_t GAME_PTR obj = (uint8_t GAME_PTR)BtlChar_GetObj(chr);
         uint32_t at = obj != NULL ? (uint32_t)rd(obj, OBJ_NAMES) : 0;
         const uint16_t *names = at != 0 ? (const uint16_t *)Port_Ptr(at) : NULL;
+        s->kaioken = obj != NULL && (rd(obj, OBJ_FLAGS) & 0x40000) != 0;
         for (i = 0; i < FP_MOVES; i++) {
             entry_name(names, i, s->moves[i].name, (int)sizeof(s->moves[i].name));
             s->moves[i].cost = s->moves[i].name[0] == '\0' ? 0 : i < 2 ? BtlSkill_GetBlastCost(chr, i) : BtlSuper_GetKiCost(chr, i);

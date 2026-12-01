@@ -50,6 +50,7 @@ typedef struct FpSide {
     unsigned techSeq;     /* counts the names given */
     int exhausted;        /* fighter flag 0xBE: the ki-exhausted state */
     int kiGoal;           /* the ki that ends it */
+    int kaioken;          /* the fighter is tinted red: Kaioken */
     FpMember m[FP_MEMBERS];
 } FpSide;
 

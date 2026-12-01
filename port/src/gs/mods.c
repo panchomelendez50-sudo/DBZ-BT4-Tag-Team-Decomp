@@ -1034,6 +1034,7 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
         set_int(L, "tech_seq", s->techSeq);
         set_bool(L, "exhausted", s->exhausted);
         set_int(L, "ki_goal", s->kiGoal);
+        set_bool(L, "kaioken", s->kaioken);
         set_bool(L, "charging", s->action == 0x37);   /* (ki charge: action 0x37) */
         set_bool(L, "charge_held", s->chargeHeld);    /* (the charge button held) */
         set_int(L, "switch_gauge", s->switchGauge); /* 0..100000: native team switch readiness */
