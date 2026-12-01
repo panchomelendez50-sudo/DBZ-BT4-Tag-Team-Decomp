@@ -658,7 +658,26 @@ void BtlActChange_Finish(BtlActHChr *chr) {
  * Custom build: the shortest time a transformation may take before it moves on to its closing animation, so that the
  * PC's fast loading does not cut the animation and the line. Setting "transform_min", in half seconds (0: off).
  * Not applied online, where both machines must play the same frames.
+ * The run phases are counted here: actionFrame stops at 2 once the change stops time.
  */
+#ifdef PORT
+static s32 sTransformHeld[8]; /* per player: run frames since the transformation began */
+#endif
+
+static void BtlActChange_HoldReset(BtlActHChr *chr) {
+#ifdef PORT
+    sTransformHeld[chr->player & 7] = 0;
+#endif
+}
+
+static void BtlActChange_HoldTick(BtlActHChr *chr) {
+#ifdef PORT
+    if (sTransformHeld[chr->player & 7] < 0x10000) {
+        sTransformHeld[chr->player & 7]++;
+    }
+#endif
+}
+
 static s32 BtlActChange_HeldLongEnough(BtlActHChr *chr) {
 #ifdef PORT
     extern int Port_Setting(const char *name, int def);
@@ -672,7 +691,7 @@ static s32 BtlActChange_HeldLongEnough(BtlActHChr *chr) {
     if (half > 12) {
         half = 12;
     }
-    return chr->actionFrame >= half * 15; /* 30 frames a second */
+    return sTransformHeld[chr->player & 7] >= half * 15; /* 30 frames a second */
 #else
     return 1;
 #endif
@@ -692,6 +711,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
 #endif
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x177, 0.0f);
         BtlAnim_PlaySub(chr, 0x178);
@@ -706,6 +726,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         waiting = 0;
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x54);
@@ -800,6 +821,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
     BtlActHPose *pose;
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x18F, 0.0f);
         BtlAnim_PlaySub(chr, 0x190);
@@ -817,6 +839,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         switch (BtlAnim_GetId(chr)) {
         case 0x18F:
             if (BtlAnim_Advance(chr, 0)) {
@@ -870,6 +893,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
  */
 s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         BtlAnim_Play(chr, 0x1A4, 0.0f);
         BtlChar_GetPos(chr)->unk98 = 0.0f;
         BtlChar_GetPos(chr)->unk9C = 0.0f;
@@ -881,6 +905,7 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x54);
             BtlChar_SetFxBit(chr, 0);
@@ -1062,6 +1087,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
     s32 waiting;
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x177, 0.0f);
         BtlAnim_PlaySub(chr, 0x178);
@@ -1076,6 +1102,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         waiting = 0;
         if (chr->actionFrame == 1) {
             BtlChar_PlayVoice(chr, 0xE);
