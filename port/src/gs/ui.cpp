@@ -197,7 +197,7 @@ static void f1_language_set(int language) {
 }
 
 extern "C" int TexPack_ExtraCount(void); // gs_texpack.c
-extern "C" int TexPack_ExtraFolder(void);
+extern "C" int TexPack_ExtraFolder(void); extern "C" int GsDraw_TexPack3D(void); extern "C" void GsDraw_SetTexPack3D(int on); // gs_draw.c (custom build)
 
 static const char *f1_text(const char *english) {
     struct Row { const char *en, *es, *pt; };
@@ -205,7 +205,7 @@ static const char *f1_text(const char *english) {
 #include "mods_locale.inc"
         {"Extra textures (restart required)", "Texturas extra (requiere reiniciar)", "Texturas extras (requer reinicialização)"},
         {"Replacement textures from the folder \"textures_extra\" next to the game; they come before the texture pack's.\nThe texture pack setting must be on to see them.", "Texturas de la carpeta \"textures_extra\" junto al juego; tienen prioridad sobre las del paquete.\nEl paquete de texturas debe estar activado para verlas.", "Texturas da pasta \"textures_extra\" ao lado do jogo; têm prioridade sobre as do pacote.\nO pacote de texturas precisa estar ativado para vê-las."},
-        {"Loaded now: %d", "Cargadas ahora: %d", "Carregadas agora: %d"},
+        {"Loaded now: %d", "Cargadas ahora: %d", "Carregadas agora: %d"}, {"Also on fighters and stages", "También en personajes y escenarios", "Também em personagens e cenários"}, {"Off: the texture pack is used only for menus, HUD, text and effects; fighters, stages and their shadows keep the original textures (lighter in fights).", "Desactivado: el paquete de texturas solo se usa en menús, HUD, textos y efectos; personajes, escenarios y sus sombras usan las texturas originales (más liviano en combate).", "Desativado: o pacote de texturas só é usado em menus, HUD, textos e efeitos; personagens, cenários e suas sombras usam as texturas originais (mais leve nas lutas)."},
         {"Settings", "Ajustes", "Configurações"},
         {"Video", "Vídeo", "Vídeo"},
         {"Effects", "Efectos", "Efeitos"},
@@ -2038,7 +2038,7 @@ static void video_tab(PortVideo &v) {
         bool on = v.texPack != 0;
         snprintf(label, sizeof(label), f1_text("%s (%d textures)"), f1_text("Texture pack"), v.texPackCount);
         if (ImGui::Checkbox(label, &on)) { v.texPack = on; }
-        ImGui::SetItemTooltip(f1_text("Replacement textures from the folder \"textures\" next to the game."));
+        ImGui::SetItemTooltip(f1_text("Replacement textures from the folder \"textures\" next to the game.")); { bool on3d = GsDraw_TexPack3D() != 0; ImGui::Indent(); if (ImGui::Checkbox(f1_text("Also on fighters and stages"), &on3d)) { GsDraw_SetTexPack3D(on3d); Port_SettingSave("texture_pack_3d", on3d); Port_SettingsWrite(); } ImGui::SetItemTooltip("%s", f1_text("Off: the texture pack is used only for menus, HUD, text and effects; fighters, stages and their shadows keep the original textures (lighter in fights).")); ImGui::Unindent(); } /* custom build */
     } else {
         ImGui::BeginDisabled();
         bool off = false;
