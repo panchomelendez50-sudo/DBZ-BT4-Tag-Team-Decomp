@@ -1557,7 +1557,7 @@ static void load_all(void) {
 
     /* A custom mod directory is owned entirely by its caller. */
     if (getenv("BT3_MODS") == NULL || getenv("BT3_MODS")[0] == '\0') {
-        seed_bundled("tbo/bundled-mods", Mods_Folder());
+        { DIR *seeded = opendir(Mods_Folder()); /* custom build: bundled mods only seeded on the first run (no mods folder yet); ones the player removed are not put back on every reload */ if (seeded != NULL) closedir(seeded); else seed_bundled("tbo/bundled-mods", Mods_Folder()); }
     }
     Mods_Lock();
     unload_all();
