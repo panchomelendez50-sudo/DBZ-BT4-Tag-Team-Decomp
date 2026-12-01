@@ -174,7 +174,7 @@ int gsGlarePercent = GLOW_DEFAULT;
 int gsSharpBlur = 1; /* the setting "Sharp stage blur" (sharp_blur): see draw_state */
 static int sGlowIsGlare; /* the glow chain under way is the sky's glare (gfxm_a.c GfxPost_DrawGlow: see below) */
 static int sBlockSample; /* the draw being set up reads a work buffer at the GS's 1x (orig.x): pipeline_get, key bit 25 */
-static int sTexPackOn = 1; /* the setting: use the texture pack (if one was found) */
+static int sTexPackOn = 1; /* the setting: use the texture pack (if one was found) */ static int sTexPack3D = 1; /* custom build (setting texture_pack_3d): 0 = the pack only on 2D draws; VU programs 0, 4 and 6 (fighters, stage, ground shadow) keep the original textures */ void GsDraw_SetTexPack3D(int on) { sTexPack3D = on != 0; } int GsDraw_TexPack3D(void) { return sTexPack3D; }
 int gsAnchor;
 static int sEdgeTop; /* widescreen menus, part 18: 1, only pieces starting in the page's top 200 lines go to an edge (gs_marker.c,
                          PORT_MENU_PAGE_EDGE_TOP: Character Reference's pages of a character, their window below in the middle);
@@ -1184,7 +1184,7 @@ static int xbox_options_art(uint32_t *pixels, uint32_t width, uint32_t height) {
     return valid;
 }
 
-static GsTex texture_get(int ctx, int menuHd) {
+static GsTex texture_get(int ctx, int menuHd, int vu) {
     uint64_t t0 = gGs.tex0[ctx] & 0x1FFFFFFFFFFFFFFFull, texa = gGs.texa;
     uint32_t tbp = t0 & 0x3FFF, tbw = (t0 >> 14) & 0x3F, psm = (t0 >> 20) & 0x3F, tw = 1u << ((t0 >> 26) & 15), th = 1u << ((t0 >> 30) & 15);
     uint32_t cbp = (t0 >> 37) & 0x3FFF, cpsm = (t0 >> 51) & 15;
@@ -1225,7 +1225,7 @@ static GsTex texture_get(int ctx, int menuHd) {
     gen ^= bits <= 8 ? MenuLabels_ArtKey() : 0; /* the chosen language's menu art ready: decoded again */
     int toonSharp = sToonWanted ? Mods_Look()->shading : 0; /* (a fighter's shading ramp, redrawn: its own copy) */
     if (toonSharp > 0) { gen ^= 0x70017000u + (uint32_t)toonSharp * 0x9E3779B1u; }
-    if (sTexPackOn && TexPack_Count() != 0) {
+    if (sTexPackOn && TexPack_Count() != 0 && (sTexPack3D || vu == 0)) {
         gen ^= 0x5BD1E995u; /* with the pack and without it are different textures: switching it takes effect at once */
     }
     if (menuHd) {
@@ -1285,7 +1285,7 @@ static GsTex texture_get(int ctx, int menuHd) {
     tex_t0 = gpu_now();
     selectedFont = MenuText_WantsTexture((int)tw, (int)th, bits <= 8, (int)tbp, (int)cbp);
     /* a texture pack's replacement for this texture, if there is one (gs_texpack.c) */
-    if (sTexPackOn && TexPack_Count() != 0) {
+    if (sTexPackOn && TexPack_Count() != 0 && (sTexPack3D || vu == 0)) {
         int id = TexPack_Lookup(tbp, tbw, psm, tw, th, (uint32_t)((t0 >> 34) & 1), cbp, cpsm, &packMaxAlpha);
         int got = id >= 0 ? TexPack_Get(id, &pack) : -1;
         if (got > 0 && sBackend->texSlotsLeft() >= pack.levels && pack_budget_take(&pack)) {
@@ -1892,7 +1892,7 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
             }
         } else {
             uint64_t tg0=gpu_now();
-            d->tex = texture_get(ctx, gPortMenuMode && !vu);
+            d->tex = texture_get(ctx, gPortMenuMode && !vu, vu);
             gDrawLookNs+=gpu_now()-tg0;
         }
     }
@@ -3386,7 +3386,7 @@ renderer_ready:
     MenuText_SetFontId(Port_Setting("menu_font_id", 0));
     MenuText_SetBattleFontId(Port_Setting("battle_font_id", 0));
     MenuText_SetSharedFontId(Port_Setting("text_font_id", 0));
-    sTexPackOn = Port_Setting("texture_pack", 1) != 0;
+    sTexPackOn = Port_Setting("texture_pack", 1) != 0; sTexPack3D = Port_Setting("texture_pack_3d", 1) != 0; /* custom build */
     sSmooth2d = getenv("BT3_2D_SMOOTH") != NULL ? atoi(getenv("BT3_2D_SMOOTH")) != 0 : Port_Setting("smooth_2d", 1) != 0;
     gPortMusicPercent = Port_Setting("music", 100);
     gPortSePercent = Port_Setting("effects", 100);
