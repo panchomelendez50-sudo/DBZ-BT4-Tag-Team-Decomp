@@ -593,7 +593,7 @@ static s32 BtlClash_UpdatePairC(s32 state,BtlClashC *c,BtlFlagChr *chr0,BtlFlagC
             if (!*(s32 *)((u8 *)chr0 + 0x1278) && !*(s32 *)((u8 *)chr1 + 0x1278)) {
                 if (chr0->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr0);
                 if (chr1->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr1);
-            } else if (!*(s32 *)((u8 *)chr0 + 0x1278)) {
+            } else if (!*(s32 *)((u8 *)chr0 + 0x1278)) { if (chr0->unkE58 >= 0 && chr1->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr1); /* custom build: as SLUS 0x26BCC0, a CPU that also answers scores even when the player answered */
                 if (chr0->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr0);
                 else if (*(s32 *)((u8 *)chr1 + 0x1278) || chr1->unkE58 >= 0)
                     BtlAct_CountAndMarkOpponent(chr1);
