@@ -698,7 +698,7 @@ static unsigned script_buttons(void) {
  *
  * This is done to the pad's own bytes, before they reach the game or the other player of an online match: the
  * game sees an ordinary pad, so the two copies of an online match compute the same fight whoever has it on. */
-static int sClashSquare = -1;
+static int sClashSquare = -1; /* custom build (as BT4 1.6): DirectInput polling can stall frames, worst with two pads; SDL uses XInput/HIDAPI instead (a user override of the hint still wins) */ void PortInput_ConfigureWindowsBackend(void) { SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_DIRECTINPUT, "0", SDL_HINT_DEFAULT); }
 static int sClashStick = -1;
 int Port_ClashStick(void) {
     if(sClashStick<0)sClashStick=Port_Setting("clash_stick",0)!=0;
