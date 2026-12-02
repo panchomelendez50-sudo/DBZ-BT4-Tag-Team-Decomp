@@ -1597,6 +1597,15 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
                         s32 shared=TagFusion_ClashChoice(chr->player,c->pick,c->prevPick);
                         if(shared>0)chr->unkE58=chr->actionFrame;
 #endif
+                        /* custom build: the decomp's AI has no clash C logic and almost never presses the
+                           requested button, so a CPU fighter now answers once per exchange with a chance
+                           by clash level (0: 40%, 1: 60%, 2: 80%), closer to how the ISO plays. */
+                        if (chr->unkE58==-1 && chr->injected) {
+                            extern s32 BtlChar_Rand(void);
+                            static const s32 kCpuClashC[3] = {40, 60, 80};
+                            s32 lv = c->level < 0 ? 0 : c->level > 2 ? 2 : c->level;
+                            chr->unkE58 = ((u32)BtlChar_Rand() >> 2) % 100u < (u32)kCpuClashC[lv] ? chr->actionFrame : -2;
+                        }
                         if (chr->unkE58==-1 && BtlInput_IsPressed(chr, 0x78000000)) {
                             if (BtlInput_IsPressed(chr, 0x8000000 << c->pick) &&
                                 !BtlInput_IsPressed(chr, 0x78000000 ^ (0x8000000 << c->pick))) {
