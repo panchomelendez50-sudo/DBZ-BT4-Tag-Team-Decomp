@@ -139,7 +139,7 @@ static void game_main(void) {
 int __wrap_main(int argc, char **argv) {
     enum { STACK_SIZE = 0x01000000 };
     NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
-    void **dealloc = (void **)((uint8_t *)tib + 0x1478); /* TEB.DeallocationStack */
+    void **dealloc = (void **)((uint8_t *)tib + 0x1478); /* TEB.DeallocationStack */ extern void PortInput_ConfigureWindowsBackend(void); PortInput_ConfigureWindowsBackend(); /* custom build (as BT4 1.6): no DirectInput pads, set before SDL starts */
     void *base = tib->StackBase, *limit = tib->StackLimit, *old = *dealloc;
     uint8_t *stack;
 
