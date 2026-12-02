@@ -871,8 +871,8 @@ static int l_look(lua_State *L) {
    battle music fades out and is held where it is; a song no longer asked fades out and stops, and the battle music
    then fades back in. A muted song keeps running silently. Only this player hears it: the fight is not touched. */
 #define MODS_MUSIC 4
-typedef struct { int want; char file[128]; double start; int muted; float fade; } ModsMusicReq;
-typedef struct { void *h; char file[128]; double start; float gain, step; int paused; char failed[128]; } ModsMusicSlot;
+typedef struct { int want; char file[128]; double start; int muted; float fade, volume; } ModsMusicReq;
+typedef struct { void *h; char file[128]; double start; float gain, step, vol; int paused; char failed[128]; } ModsMusicSlot;
 static ModsMusicReq sMusReq[MODS_MUSIC];
 static ModsMusicSlot sMus[MODS_MUSIC];
 static float sMusDuck = 1.0f;
@@ -918,6 +918,9 @@ static int l_music(lua_State *L) {
     r->fade = opt_num(L, 1, "fade", 1.0);
     if (!(r->fade >= 0.0f)) r->fade = 0.0f;
     if (r->fade > 10.0f) r->fade = 10.0f;
+    r->volume = opt_num(L, 1, "volume", -1.0); /* 0..100 like the music setting; left out: the music setting */
+    if (!(r->volume >= 0.0f)) r->volume = -1.0f;
+    if (r->volume > 100.0f) r->volume = 100.0f;
     return 0;
 }
 
@@ -954,6 +957,7 @@ static void music_update(void) {
             }
             target = r->muted ? 0.0f : 1.0f;
             s->step = r->fade > 0.0f ? 1.0f / (r->fade * 60.0f) : 1.0f;
+            s->vol = r->volume >= 0.0f ? r->volume / 100.0f : vol;
         } else {
             s->failed[0] = '\0';
         }
@@ -971,7 +975,7 @@ static void music_update(void) {
             s->paused = gamePaused;
             PortMa_Pause(s->h, gamePaused);
         }
-        PortMa_SetVolume(s->h, s->gain * vol);
+        PortMa_SetVolume(s->h, s->gain * s->vol);
     }
     step = fade > 0.0f ? 1.0f / (fade * 60.0f) : 1.0f;
     if (any) {
