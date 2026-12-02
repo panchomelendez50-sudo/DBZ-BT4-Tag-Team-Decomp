@@ -905,7 +905,7 @@ static int l_music(lua_State *L) {
         return luaL_error(L, "music: file must be the name of a file of the songs folder");
     }
     file = lua_tolstring(L, -1, &n);
-    if (n == 0 || n >= sizeof(r->file) || strpbrk(file, "/\\:") != NULL || strstr(file, "..") != NULL) {
+    if (n == 0 || n >= sizeof(r->file) || file[0] == '/' || file[0] == '\\' || strchr(file, ':') != NULL || strstr(file, "..") != NULL) {
         return luaL_error(L, "music: '%s' is not a file name of the songs folder", file);
     }
     r = &sMusReq[id - 1];
