@@ -866,6 +866,130 @@ static int l_look(lua_State *L) {
     return 0;
 }
 
+/* custom build: bt3.music{id = 1..4, file = "song.mp3", start = seconds, muted = false, fade = seconds}: a song of
+   the songs folder played over the battle music, asked again every blank like bt3.look. While any is asked the
+   battle music fades out and is held where it is; a song no longer asked fades out and stops, and the battle music
+   then fades back in. A muted song keeps running silently. Only this player hears it: the fight is not touched. */
+#define MODS_MUSIC 4
+typedef struct { int want; char file[128]; double start; int muted; float fade; } ModsMusicReq;
+typedef struct { void *h; char file[128]; double start; float gain, step; int paused; char failed[128]; } ModsMusicSlot;
+static ModsMusicReq sMusReq[MODS_MUSIC];
+static ModsMusicSlot sMus[MODS_MUSIC];
+static float sMusDuck = 1.0f;
+static int sMusHold;
+extern const char *PortSongs_Dir(void);
+extern void *PortMa_StartAt(const char *path, int loop, double seconds, float volume);
+extern void PortMa_Stop(void *handle);
+extern void PortMa_SetVolume(void *handle, float gain);
+extern void PortMa_Pause(void *handle, int paused);
+extern void Port_ModPauseMusic(int paused);
+extern void Port_ModMusicDuck(float gain);
+extern int Port_GameMusicPaused(void);
+extern int gPortMusicPercent;
+
+static int l_music(lua_State *L) {
+    lua_Integer id;
+    const char *file;
+    size_t n;
+    ModsMusicReq *r;
+
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "id");
+    id = lua_isnil(L, -1) ? 1 : luaL_checkinteger(L, -1);
+    lua_pop(L, 1);
+    if (id < 1 || id > MODS_MUSIC) {
+        return luaL_error(L, "music: id must be 1..%d", MODS_MUSIC);
+    }
+    lua_getfield(L, 1, "file");
+    if (lua_type(L, -1) != LUA_TSTRING) {
+        return luaL_error(L, "music: file must be the name of a file of the songs folder");
+    }
+    file = lua_tolstring(L, -1, &n);
+    if (n == 0 || n >= sizeof(r->file) || strpbrk(file, "/\\:") != NULL || strstr(file, "..") != NULL) {
+        return luaL_error(L, "music: '%s' is not a file name of the songs folder", file);
+    }
+    r = &sMusReq[id - 1];
+    r->want = 1;
+    snprintf(r->file, sizeof(r->file), "%s", file);
+    lua_pop(L, 1);
+    r->start = opt_num(L, 1, "start", 0.0);
+    if (!(r->start > 0.0)) r->start = 0.0;
+    r->muted = opt_bool(L, 1, "muted");
+    r->fade = opt_num(L, 1, "fade", 1.0);
+    if (!(r->fade >= 0.0f)) r->fade = 0.0f;
+    if (r->fade > 10.0f) r->fade = 10.0f;
+    return 0;
+}
+
+/* After the blank's scripts: starts, fades and stops the songs asked for, and fades / holds the battle music. */
+static void music_update(void) {
+    int k, any = 0, gamePaused = Port_GameMusicPaused();
+    float fade = 1.0f, vol = (float)gPortMusicPercent / 100.0f, step;
+
+    for (k = 0; k < MODS_MUSIC; k++) {
+        ModsMusicReq *r = &sMusReq[k];
+        ModsMusicSlot *s = &sMus[k];
+        float target = 0.0f;
+        int wanted = r->want;
+
+        if (wanted) {
+            any = 1;
+            fade = r->fade;
+            if (s->h != NULL && (strcmp(s->file, r->file) != 0 || s->start != r->start)) {
+                PortMa_Stop(s->h);
+                s->h = NULL;
+            }
+            if (s->h == NULL && strcmp(s->failed, r->file) != 0) {
+                char path[512];
+                snprintf(path, sizeof(path), "%s/%s", PortSongs_Dir(), r->file);
+                s->h = PortMa_StartAt(path, 1, r->start, 0.0f);
+                s->gain = 0.0f;
+                s->paused = 0;
+                snprintf(s->file, sizeof(s->file), "%s", r->file);
+                s->start = r->start;
+                if (s->h == NULL) {
+                    snprintf(s->failed, sizeof(s->failed), "%s", r->file);
+                    fprintf(stderr, "bt3: mods: music: cannot play %s\n", path);
+                }
+            }
+            target = r->muted ? 0.0f : 1.0f;
+            s->step = r->fade > 0.0f ? 1.0f / (r->fade * 60.0f) : 1.0f;
+        } else {
+            s->failed[0] = '\0';
+        }
+        r->want = 0;
+        if (s->h == NULL) {
+            continue;
+        }
+        s->gain = s->gain < target ? fminf(target, s->gain + s->step) : fmaxf(target, s->gain - s->step);
+        if (!wanted && s->gain <= 0.0f) {
+            PortMa_Stop(s->h); /* asked no more: stopped once faded out */
+            s->h = NULL;
+            continue;
+        }
+        if (s->paused != gamePaused) {
+            s->paused = gamePaused;
+            PortMa_Pause(s->h, gamePaused);
+        }
+        PortMa_SetVolume(s->h, s->gain * vol);
+    }
+    step = fade > 0.0f ? 1.0f / (fade * 60.0f) : 1.0f;
+    if (any) {
+        sMusDuck = fmaxf(0.0f, sMusDuck - step);
+        if (sMusDuck <= 0.0f && !sMusHold) {
+            sMusHold = 1;
+            Port_ModPauseMusic(1);
+        }
+    } else {
+        if (sMusHold) {
+            sMusHold = 0;
+            Port_ModPauseMusic(0);
+        }
+        sMusDuck = fminf(1.0f, sMusDuck + step);
+    }
+    Port_ModMusicDuck(sMusDuck);
+}
+
 static float hud_width(void) {
     int w = gUiPresentW, h = gUiPresentH;
     return w > 0 && h > 0 ? MODS_HUD_H * (float)w / (float)h : MODS_HUD_H * 4.0f / 3.0f;
@@ -1374,6 +1498,8 @@ static void open_libs(lua_State *L, int i) {
     lua_setfield(L, -2, "log");
     lua_pushcfunction(L, l_look);
     lua_setfield(L, -2, "look");
+    lua_pushcfunction(L, l_music);
+    lua_setfield(L, -2, "music");
     lua_pushcfunction(L, l_split_screen);
     lua_setfield(L, -2, "split_screen");
     lua_setglobal(L, "bt3");
@@ -1640,6 +1766,7 @@ void Mods_Tick(void) {
             hud_begin();
             hud_publish();
         }
+        music_update();
         return;
     }
     if (!PortPanels_Read(&fp)) {
@@ -1674,6 +1801,7 @@ void Mods_Tick(void) {
     }
     sSplit = sSplitBuild;
     hud_publish();
+    music_update();
 }
 
 int Mods_WantCamera(void) {
