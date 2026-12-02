@@ -202,7 +202,13 @@ void PortMa_SetMono(int mono) {
 
 /* Starts `path` here. `loop`: play it round and round, as an added song is (the disc's music loops by itself).
    Returns the stream's handle, or NULL when it cannot be read or played. */
+void *PortMa_StartAt(const char *path, int loop, double seconds, float volume);
 void *PortMa_Start(const char *path, int loop) {
+    return PortMa_StartAt(path, loop, 0.0, 1.0f);
+}
+/* custom build: the same, from `seconds` into the file and at `volume` (a mod's song, bt3.music, starts silent and
+   fades in). */
+void *PortMa_StartAt(const char *path, int loop, double seconds, float volume) {
     PortMaSound *s;
 
     if (!engine()) {
@@ -222,6 +228,9 @@ void *PortMa_Start(const char *path, int loop) {
             free(s);
             return NULL;
         }
+        if (seconds > 0.0 && s->decoder.outputSampleRate > 0) {
+            ma_decoder_seek_to_pcm_frame(&s->decoder, (ma_uint64)(seconds * (double)s->decoder.outputSampleRate));
+        }
     }
     if (ma_sound_init_from_data_source(&sEngine, &s->decoder, 0, NULL, &s->sound) != MA_SUCCESS) {
         fprintf(stderr, "bt3: miniaudio: cannot play %s\n", path);
@@ -232,7 +241,7 @@ void *PortMa_Start(const char *path, int loop) {
     s->loop = loop != 0;
     ma_sound_set_looping(&s->sound, s->loop ? MA_TRUE : MA_FALSE);
     ma_sound_set_spatialization_enabled(&s->sound, MA_FALSE); /* music and effects, not placed in a room */
-    ma_sound_set_volume(&s->sound, 1.0f);                     /* the game's volume follows (PortMa_SetVolume) */
+    ma_sound_set_volume(&s->sound, volume);                   /* the game's volume follows (PortMa_SetVolume) */
     ma_sound_start(&s->sound);
     return s;
 }
