@@ -117,7 +117,9 @@ typedef struct Player {
 } Player;
 
 static Player sPlayers[MAX_PLAYERS];
-static int sEmotePausesMusic;
+static int sEmotePausesMusic; /* the battle music is held: an emote's sound (sEmoteHold) or a mod's song (sModHold) */
+static int sEmoteHold, sModHold;
+static float sModDuck = 1.0f; /* custom build: bt3.music fades the battle music out and back in (mods.c) */
 extern int gPortMusicFollows; /* (below, with the volumes) */
 
 /* plat_sndstate.c: which players exist and, counted in vertical blanks, what they report: the part of this that is
@@ -555,7 +557,7 @@ static float player_gain(Player *p) {
     if(ch>=ACTOR_FIRST&&ch<ACTOR_LAST)ch=(ch&1)?4:2;
     int percent = ch == 0 ? gPortMusicPercent : ch == 1 ? gPortStagePercent : ch == 4 || ch == 5 ? gPortVoicePercent : gPortSePercent;
 
-    return p->vol <= -960 ? 0.0f : (float)pow(10.0, (double)p->vol / 200.0) * (float)percent / 100.0f * PortA11y_StreamGain(p);
+    return p->vol <= -960 ? 0.0f : (float)pow(10.0, (double)p->vol / 200.0) * (float)percent / 100.0f * PortA11y_StreamGain(p) * (p == sPlayers ? sModDuck : 1.0f);
 }
 
 static void apply_volume(Player *p) {
@@ -895,7 +897,7 @@ void ADXT_Pause(void *adxt, int sw) {
     }
 }
 
-void Port_EmotePauseMusic(int paused) {
+static void music_hold(int paused) {
     if (sEmotePausesMusic == paused) return;
     sEmotePausesMusic = paused;
     Player *music = &sPlayers[0];
@@ -909,7 +911,28 @@ void Port_EmotePauseMusic(int paused) {
             fprintf(stderr, "bt4: restore battle music: %s\n", SDL_GetError());
     }
     if (getenv("BT3_SND_VERBOSE"))
-        fprintf(stderr, "bt4: emote battle music paused=%d cursor=%u\n", paused, music->pos);
+        fprintf(stderr, "bt4: emote battle music paused=%d cursor=%u
+", paused, music->pos);
+}
+void Port_EmotePauseMusic(int paused) {
+    sEmoteHold = paused != 0;
+    music_hold(sEmoteHold || sModHold);
+}
+/* custom build: a mod's song (bt3.music) holds the battle music where it is and fades it (mods.c). */
+void Port_ModPauseMusic(int paused) {
+    sModHold = paused != 0;
+    music_hold(sEmoteHold || sModHold);
+}
+void Port_ModMusicDuck(float gain) {
+    if (!(gain >= 0.0f)) gain = 0.0f;
+    if (gain > 1.0f) gain = 1.0f;
+    if (gain == sModDuck) return;
+    sModDuck = gain;
+    apply_volume(&sPlayers[0]);
+}
+/* The game itself paused its battle music (the pause menu): a mod's song pauses with it. */
+int Port_GameMusicPaused(void) {
+    return sPlayers[0].paused && (sPlayers[0].stream != NULL || sPlayers[0].ma != NULL);
 }
 
 void ADXT_SetOutVol(void *adxt, int vol) {
