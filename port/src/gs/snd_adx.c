@@ -911,8 +911,7 @@ static void music_hold(int paused) {
             fprintf(stderr, "bt4: restore battle music: %s\n", SDL_GetError());
     }
     if (getenv("BT3_SND_VERBOSE"))
-        fprintf(stderr, "bt4: emote battle music paused=%d cursor=%u
-", paused, music->pos);
+        fprintf(stderr, "bt4: emote battle music paused=%d cursor=%u\n", paused, music->pos);
 }
 void Port_EmotePauseMusic(int paused) {
     sEmoteHold = paused != 0;
