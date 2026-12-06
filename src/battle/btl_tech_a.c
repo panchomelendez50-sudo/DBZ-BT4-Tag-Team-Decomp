@@ -705,6 +705,19 @@ static inline BtlTechAtkAction *BtlAtk_GetActionRow(s32 n) {
     }                       \
     return c
 
+s32 BtlAtk_GetSmashLevel(BtlTechChr *chr) {
+    const s32 action = BtlAct_GetCurrent(chr);
+    if (action < 0x47 || action > 0x52)
+        return 0;
+    if (action >= 0x4D || chr->charge >= BTL_ATK_CHARGE_FULL)
+        return 3;
+    return chr->charge >= BTL_ATK_CHARGE_MID ? 2 : 1;
+}
+
+s32 BtlAtk_IsFollowupSmash(BtlTechChr *chr) {
+    return BtlAtk_GetSmashLevel(chr) >= 2;
+}
+
 /* The id of the attack record the fighter's current action / animation uses, -1 when it is not attacking. */
 s32 BtlAtk_GetId(BtlTechChr *chr) {
     BtlTechObj *obj = BtlChar_GetObj(chr);
@@ -929,7 +942,7 @@ BtlAtkRecord *BtlAtk_GetRecord(BtlTechChr *chr, s32 *id) {
     if (id != NULL) {
         *id = n;
     }
-    return &BtlChar_GetObj(chr)->atk[n];
+    return BtlAtk_GetRecordOf(chr, n);
 }
 
 /* Record `id` of the fighter's character. */
@@ -937,7 +950,15 @@ BtlAtkRecord *BtlAtk_GetRecordOf(BtlTechChr *chr, u32 id) {
     if (id >= BTL_ATK_COUNT) {
         id = 0;
     }
-    return &BtlChar_GetObj(chr)->atk[id];
+    BtlTechObj *obj = BtlChar_GetObj(chr);
+#ifdef PORT
+    if (id == 0x55 || id == 0x56) {
+        extern void *PortWarrior_GrabRecord(void *obj, u32 id);
+        BtlAtkRecord *grab = PortWarrior_GrabRecord(obj, id);
+        if (grab != NULL) return grab;
+    }
+#endif
+    return &obj->atk[id];
 }
 
 /* Damage changes by ability: ids 0..9 +10% (4) / -10% (5); ids 0x13..0x21 +10% (6) / -10% (7); ids 0x55, 0x56
@@ -1490,6 +1511,12 @@ s32 BtlParam_TestUnkADBit(BtlTechChr *chr, s32 n) {
     return (BtlChar_GetObj(chr)->param->unkAD & (0x10 << n)) != 0;
 }
 
+#ifdef PORT
+void *BtlParam_Block(void *chr) {
+    return BtlChar_GetObj((BtlTechChr *)chr)->param;
+}
+#endif
+
 /* Parameter +0xB4 + n: fusion n. */
 s32 BtlParam_GetUnkB4(BtlTechChr *chr, s32 n) {
     return BtlChar_GetObj(chr)->param->fusionResult[n];
@@ -1544,9 +1571,11 @@ s32 BtlParam_GetAuraKind(BtlTechChr *chr) {
     } else if (BtlMember_HasAbility(chr, 0x54)) {
         v = 8;
     } else if (BtlMember_HasAbility(chr, 0x55)) {
-        v = 9;
+        v = 0x0C; /* Mod BT4 (Fase 8): objeto 0x7B, aura SSJ Dios */
     } else if (BtlMember_HasAbility(chr, 0x56)) {
-        v = 10;
+        v = 0x0B; /* objeto 0x7C, aura Ultra Instinto */
+    } else if (BtlMember_HasAbility(chr, 0x7F)) {
+        v = 0x0D; /* objeto 0x19, aura Bestia */
     }
     return v;
 }

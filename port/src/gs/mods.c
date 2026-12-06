@@ -869,13 +869,16 @@ static int l_look(lua_State *L) {
 /* custom build: bt3.music{id = 1..4, file = "song.mp3", start = seconds, muted = false, fade = seconds}: a song of
    the songs folder played over the battle music, asked again every blank like bt3.look. While any is asked the
    battle music fades out and is held where it is; a song no longer asked fades out and stops, and the battle music
-   then fades back in. A muted song keeps running silently. Only this player hears it: the fight is not touched. */
+   then fades back in. A muted song keeps running silently. Only this player hears it: the fight is not touched.
+   Optional fade_out = seconds: how long a song no longer asked takes to go, and the battle music to come back (left
+   out: fade). */
 #define MODS_MUSIC 4
-typedef struct { int want; char file[128]; double start; int muted; float fade, volume; } ModsMusicReq;
-typedef struct { void *h; char file[128]; double start; float gain, step, vol; int paused; char failed[128]; } ModsMusicSlot;
+typedef struct { int want; char file[128]; double start; int muted; float fade, fadeOut, volume, bgm; } ModsMusicReq;
+typedef struct { void *h; char file[128]; double start; float gain, step, stepOut, vol; int paused; char failed[128]; } ModsMusicSlot;
 static ModsMusicReq sMusReq[MODS_MUSIC];
 static ModsMusicSlot sMus[MODS_MUSIC];
 static float sMusDuck = 1.0f;
+static float sMusBack = 1.0f; /* fade_out of the latest songs asked: the battle music's way back */
 static int sMusHold;
 extern const char *PortSongs_Dir(void);
 extern void *PortMa_StartAt(const char *path, int loop, double seconds, float volume);
@@ -918,16 +921,22 @@ static int l_music(lua_State *L) {
     r->fade = opt_num(L, 1, "fade", 1.0);
     if (!(r->fade >= 0.0f)) r->fade = 0.0f;
     if (r->fade > 10.0f) r->fade = 10.0f;
+    r->fadeOut = opt_num(L, 1, "fade_out", -1.0);
+    if (!(r->fadeOut >= 0.0f)) r->fadeOut = r->fade;
+    if (r->fadeOut > 10.0f) r->fadeOut = 10.0f;
     r->volume = opt_num(L, 1, "volume", -1.0); /* 0..100 like the music setting; left out: the music setting */
     if (!(r->volume >= 0.0f)) r->volume = -1.0f;
     if (r->volume > 100.0f) r->volume = 100.0f;
+    r->bgm = opt_num(L, 1, "bgm", 0.0); /* how far the battle music goes down, 0..100 %; 0 = held (paused) */
+    if (!(r->bgm > 0.0f)) r->bgm = 0.0f;
+    if (r->bgm > 100.0f) r->bgm = 100.0f;
     return 0;
 }
 
 /* After the blank's scripts: starts, fades and stops the songs asked for, and fades / holds the battle music. */
 static void music_update(void) {
     int k, any = 0, gamePaused = Port_GameMusicPaused();
-    float fade = 1.0f, vol = (float)gPortMusicPercent / 100.0f, step;
+    float fade = 1.0f, vol = (float)gPortMusicPercent / 100.0f, step, bgm = 100.0f;
 
     for (k = 0; k < MODS_MUSIC; k++) {
         ModsMusicReq *r = &sMusReq[k];
@@ -938,6 +947,8 @@ static void music_update(void) {
         if (wanted) {
             any = 1;
             fade = r->fade;
+            sMusBack = r->fadeOut;
+            if (r->bgm < bgm) bgm = r->bgm;
             if (s->h != NULL && (strcmp(s->file, r->file) != 0 || s->start != r->start)) {
                 PortMa_Stop(s->h);
                 s->h = NULL;
@@ -957,6 +968,7 @@ static void music_update(void) {
             }
             target = r->muted ? 0.0f : 1.0f;
             s->step = r->fade > 0.0f ? 1.0f / (r->fade * 60.0f) : 1.0f;
+            s->stepOut = r->fadeOut > 0.0f ? 1.0f / (r->fadeOut * 60.0f) : 1.0f;
             s->vol = r->volume >= 0.0f ? r->volume / 100.0f : vol;
         } else {
             s->failed[0] = '\0';
@@ -965,7 +977,8 @@ static void music_update(void) {
         if (s->h == NULL) {
             continue;
         }
-        s->gain = s->gain < target ? fminf(target, s->gain + s->step) : fmaxf(target, s->gain - s->step);
+        s->gain = s->gain < target ? fminf(target, s->gain + s->step)
+                                   : fmaxf(target, s->gain - (wanted ? s->step : s->stepOut));
         if (!wanted && s->gain <= 0.0f) {
             PortMa_Stop(s->h); /* asked no more: stopped once faded out */
             s->h = NULL;
@@ -979,8 +992,13 @@ static void music_update(void) {
     }
     step = fade > 0.0f ? 1.0f / (fade * 60.0f) : 1.0f;
     if (any) {
-        sMusDuck = fmaxf(0.0f, sMusDuck - step);
-        if (sMusDuck <= 0.0f && !sMusHold) {
+        float goal = bgm / 100.0f; /* 0: faded out and held; above: keeps playing at that level */
+        if (goal > 0.0f && sMusHold) {
+            sMusHold = 0;
+            Port_ModPauseMusic(0);
+        }
+        sMusDuck = sMusDuck > goal ? fmaxf(goal, sMusDuck - step) : fminf(goal, sMusDuck + step);
+        if (goal <= 0.0f && sMusDuck <= 0.0f && !sMusHold) {
             sMusHold = 1;
             Port_ModPauseMusic(1);
         }
@@ -989,7 +1007,7 @@ static void music_update(void) {
             sMusHold = 0;
             Port_ModPauseMusic(0);
         }
-        sMusDuck = fminf(1.0f, sMusDuck + step);
+        sMusDuck = fminf(1.0f, sMusDuck + (sMusBack > 0.0f ? 1.0f / (sMusBack * 60.0f) : 1.0f));
     }
     Port_ModMusicDuck(sMusDuck);
 }
@@ -1217,6 +1235,7 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
     lua_setfield(L, -2, "fighters");
 #ifdef BT4_TAG_TEAM_EXPANDED
     {
+        extern int Port_Setting(const char *, int);
         TagHudState tag;
         if(PortPanels_TagRead(&tag)&&tag.active){
             lua_createtable(L,0,4);
@@ -1224,6 +1243,9 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
             lua_createtable(L,2,0);
             for(k=0;k<2;++k){lua_pushinteger(L,tag.views[k]+1);lua_rawseti(L,-2,k+1);}
             lua_setfield(L,-2,"views");
+            lua_createtable(L,2,0);
+            for(k=0;k<2;++k){lua_pushinteger(L,tag.targets[k]+1);lua_rawseti(L,-2,k+1);}
+            lua_setfield(L,-2,"targets");
             lua_createtable(L,2,0);
             for(k=0;k<2;++k){lua_pushboolean(L,tag.spectating[k]);lua_rawseti(L,-2,k+1);}
             lua_setfield(L,-2,"spectating");
@@ -1239,6 +1261,12 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
                 lua_rawseti(L,-2,pane+1);
             }
             lua_setfield(L,-2,"floating_allies");
+            set_bool(L,"show_allied_hp",Port_Setting("hp_hud_allies",1));
+            set_bool(L,"show_enemy_hp",Port_Setting("hp_hud_enemies",1));
+            set_int(L,"enemy_health_display",Port_Setting("enemy_health_display",Port_Setting("tag_enemy_health_displa",1)));
+            set_bool(L,"show_enemy_roster",Port_Setting("hp_hud_enemy_roster",0));
+            set_int(L,"own_health_display",Port_Setting("own_health_display",2));
+            set_int(L,"allied_health_display",Port_Setting("allied_health_display",0));
             lua_createtable(L,tag.count,0);
             for(k=0;k<tag.count;++k){
                 TagHudActor *a=&tag.actor[k];
@@ -1248,6 +1276,7 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
                 set_bool(L,"absorbed",!a->portrait.present);
                 set_int(L,"chara",a->portrait.chara);set_int(L,"costume",a->portrait.costume);
                 set_int(L,"hp",a->portrait.hp);set_int(L,"hp_max",a->portrait.hpMax);
+                set_int(L,"lives",a->lives);
                 set_int(L,"ki",a->ki);set_int(L,"ki_max",a->kiMax);
                 set_int(L,"blast",a->blast);set_int(L,"blast_max",a->blastMax);
                 set_int(L,"max_power",a->maxPower);set_bool(L,"powered_up",a->poweredUp);

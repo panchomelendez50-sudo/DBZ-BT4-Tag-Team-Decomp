@@ -1294,6 +1294,10 @@ f32 BtlSuper_GetRushSpeed(BtlTechBChr *chr, s32 slot) {
 s32 BtlSuper_GetThrowChara(BtlTechBChr *chr, s32 slot) {
     BtlSuperData *tbl = BtlChar_GetObj(chr)->super;
     s32 costume = BtlMember_GetActive(chr)->costume & 3;
+#ifdef PORT
+    extern int Port_ZwNormalizeCostume(int code);
+    costume = Port_ZwNormalizeCostume(BtlMember_GetActive(chr)->costume) & 3;
+#endif
     /* BT4 stores a row of three partner ids for each of four costumes. */
     return *(s16 *)((u8 *)tbl + 0x244 + costume * 6 + (slot - 2) * 2);
 }
@@ -1302,6 +1306,11 @@ s32 BtlSuper_GetThrowCostume(BtlTechBChr *chr, s32 slot) {
     BtlSuperData *tbl = BtlChar_GetObj(chr)->super;
     s32 costume = BtlMember_GetActive(chr)->costume;
     s32 i = slot - 2;
+#ifdef PORT
+    extern int Port_ZwIsCostume(int code), Port_ZwNormalizeCostume(int code);
+    if (Port_ZwIsCostume(costume) && BtlSuper_GetThrowChara(chr, slot) == BtlMember_GetActive(chr)->chara)
+        return Port_ZwNormalizeCostume(costume);
+#endif
     if (BtlSuper_GetThrowChara(chr, slot) >= 0x100) return 0;
     if (tbl->flags[i] & 0x40000000) return costume;
     return *((u8 *)tbl + 0x208 + i * 4 + (costume & 3));
@@ -1690,7 +1699,13 @@ s32 BtlSkill_GetStatLevel3(BtlTechBChr *chr, s32 slot) {
 
 /* Duration of the skill's effect (table +0xA0 in seconds) in frames. */
 s32 BtlSkill_GetFrames(BtlTechBChr *chr, s32 slot) {
-    return BtlChar_GetObj(chr)->skill->time[slot] * 30.0f;
+    BtlTechBObj *obj = BtlChar_GetObj(chr);
+#ifdef PORT
+    if (Bt4Balance_UsesOnlineRules() && obj->chara == 215 && slot == 0 && obj->skill->id[slot] == 39) {
+        return 20 * 30; /* Doore's False Courage. */
+    }
+#endif
+    return obj->skill->time[slot] * 30.0f;
 }
 
 /* Health the skill gives (negative: takes): table percent of the maximum health. */

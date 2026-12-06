@@ -6,10 +6,10 @@
    These same items also grant initial Ki in the ISO. Quick Match and Ranked
    keep their palette bits without that mechanical bonus. Private matches
    retain the complete synchronized equipped set. */
-static inline int Bt4Potara_VisualItem(unsigned id){return (id>=114&&id<=124)||id==133||id==134;}
+static inline int Bt4Potara_VisualItem(unsigned id){return (id>=114&&id<=124)||id==133||id==134||id==0x19;}
 static inline void Bt4Potara_OnlineAbilities(s32 *ability){
     ability[0]=ability[1]=0;
     ability[2]&=0x007FE000u; /* aura bits 0x4D..0x56 */
-    ability[3]&=0x0C100000u; /* aura 0x74, clothing 0x7A and 0x7B */
+    ability[3]&=0x8C100000u; /* aura 0x74, clothing 0x7A and 0x7B, aura Bestia 0x7F */
 }
 #endif
