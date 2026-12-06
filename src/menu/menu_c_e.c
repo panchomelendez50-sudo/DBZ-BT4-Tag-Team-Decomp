@@ -930,13 +930,14 @@ void CharSel_Init(s32 section) {
                     break;
                 }
             }
-            if (at < 0 && gCharSel->cellCount[i] + 7 <= MCHR_CELL_MAX) {
+            /* custom build: a full roster (23 rows) has no room for a whole row; the part that fits is used */
+            if (at < 0 && gCharSel->cellCount[i] < MCHR_CELL_MAX) {
                 at = gCharSel->cellCount[i];
-                for (c = 0; c < 7; c++) {
+                for (c = 0; c < 7 && at + c < MCHR_CELL_MAX; c++) {
                     gCharSel->grid[i][at + c].id = MCHR_EMPTY;
                     gCharSel->grid[i][at + c].formCount = 0;
                 }
-                gCharSel->cellCount[i] += 7;
+                gCharSel->cellCount[i] += c;
                 gCharSel->masterCount[i] = gCharSel->cellCount[i];
             }
             if (at >= 0) {
