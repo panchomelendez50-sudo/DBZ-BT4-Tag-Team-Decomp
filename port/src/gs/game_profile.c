@@ -89,7 +89,14 @@ void Port_GameProfileInit(void){
     if(base&&!getenv("BT4_CONTENT_ROOT"))profile_env_set("BT4_CONTENT_ROOT",base);
     profile_env_set("BT4_PROFILE_SKIP_ONCE",NULL);
     if (sExternal) SDL_snprintf(root, sizeof(root), "%s", override);
-    else SDL_snprintf(root, sizeof(root), "%sgamedata", base ? base : "");
+    else {
+        /* custom build: fopen() on Windows does not take UTF-8, so a folder with accents hides the data;
+           there the program's own folder is the working directory (as in R3), so the relative path is used. */
+        const char *c = base ? base : "";
+        int ascii = 1;
+        for (; *c; ++c) if ((unsigned char)*c >= 0x80) ascii = 0;
+        SDL_snprintf(root, sizeof(root), "%sgamedata", ascii && base ? base : "");
+    }
     SDL_strlcpy(sSharedData, root, sizeof(sSharedData));
     installed=base_language(root);
     for(i=0;i<2;i++){
