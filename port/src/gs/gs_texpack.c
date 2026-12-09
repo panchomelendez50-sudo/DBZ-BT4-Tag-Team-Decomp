@@ -162,6 +162,7 @@ static int hd_lookup(uint32_t psm, uint32_t cbp, uint32_t cpsm) {
     }
     free(sHd[k].path);
     sHd[k].path = strdup(path);
+    sHd[k].archive = -1; /* (a loose file, not the first ZIP's member 0) */
     sHd[k].state = 0;
     sHdKey[k] = key;
     sHdNonce[k] = nonce;
