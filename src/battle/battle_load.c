@@ -1464,7 +1464,12 @@ void BtlMember_ApplyItems(BattleMember *m) {
                 equipped.id[slot++] = own[i];
             }
         }
-        ItemSet_GetStats(&equipped, stats, ability, m->chara);
+        {
+            extern int Port_SkinInfo(int code, int field, int fallback);
+            s32 ai = m->costume >= 8 ? Port_SkinInfo(m->costume, 0, -1) : -1;
+            ItemSet_GetStats(&equipped, stats, ability, ai >= 0 ? -1 : m->chara);
+            if (ai >= 0 && stats[4] == 0) stats[4] = ai; /* (a new fighter's ai=, without an AI item) */
+        }
     }
     if(restricted){
         /* Aura Potara also contain a Ki-start bit in the original table.

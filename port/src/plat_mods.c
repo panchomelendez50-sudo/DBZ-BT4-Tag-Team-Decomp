@@ -163,6 +163,7 @@ typedef struct Mod {
     int items[8];              /* (a new fighter) Z-items it always has in a fight (up to 8, the eighth the special) */
     int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
     int platesSet[3];
+    int info[3];               /* ai=, dp=, side= (1 hero, 0 villain) + 1: the character-table data, 0 = its template's */
     char partner[3][64];       /* partner1= .. partner3=@Mod: the fighter the technique of super slot 2..4 brings in */
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
@@ -876,6 +877,8 @@ static void read_settings(Mod *m) {
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
                    &m->items[5], &m->items[6], &m->items[7]);
+        } else if (strcmp(line, "ai") == 0 || strcmp(line, "dp") == 0 || strcmp(line, "side") == 0) {
+            m->info[line[0] == 'a' ? 0 : line[0] == 'd' ? 1 : 2] = atoi(v) + 1;
         } else if (strcmp(line, "stats") == 0) { /* stats=health,kiStart,unk8,blastStocks (res.unk section 7) */
             m->statsSet = sscanf(v, "%d,%d,%d,%d", &m->stats[0], &m->stats[1], &m->stats[2], &m->stats[3]) == 4;
         } else if (strcmp(line, "author") == 0) {
@@ -963,6 +966,15 @@ static void write_settings(const Mod *m) {
             const int *t = m->plates[k];
             fprintf(fp, "items%d=%d,%d,%d,%d,%d,%d,%d,%d\n", k + 1, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
         }
+    }
+    if (m->info[0] > 0) {
+        fprintf(fp, "ai=%d\n", m->info[0] - 1);
+    }
+    if (m->info[1] > 0) {
+        fprintf(fp, "dp=%d\n", m->info[1] - 1);
+    }
+    if (m->info[2] > 0) {
+        fprintf(fp, "side=%d\n", m->info[2] - 1);
     }
     if (m->statsSet) {
         fprintf(fp, "stats=%d,%d,%d,%d\n", m->stats[0], m->stats[1], m->stats[2], m->stats[3]);
@@ -13477,6 +13489,22 @@ int Port_SkinParam(int code, int field, int fallback) {
     return field == 4 ? 1 : m->stats[field]; /* (4: it has its own stats: its template's balance rule is not added) */
 }
 
+/* A new fighter's character-table data from its mod.txt (field 0: ai=, the AI type without an AI item; 1: dp=, the
+   cost in a team; 2: side=, 1 hero / 0 villain), else `fallback` (its template's). */
+int Port_SkinInfo(int code, int field, int fallback) {
+    Mod *m;
+
+    if (code < 8 || field < 0 || field > 2) {
+        return fallback;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !m->isNew || m->warrior || m->info[field] <= 0) {
+        return fallback;
+    }
+    return m->info[field] - 1;
+}
+
 /* A new fighter's own number for the Lua mods (game.fighters[n].mod_id): 1000000 + FNV-1a of its folder's name
    (lower case) mod 1000000, the same whatever else is installed, so the configurators keep its settings apart from
    its template's. -1 for anyone else (a Z Warrior keeps its template's, as before). */
@@ -15619,6 +15647,7 @@ static uint64_t mods_fingerprint(int baseOnly) {
         for (k = 0; k < 8; ++k) h = mods_int(h, m->items[k]);
         for (k = 0; k < 24; ++k) h = mods_int(h, m->plates[k / 8][k % 8]);
         h = mods_fnv(h, m->partner, sizeof(m->partner));
+        for (k = 0; k < 3; ++k) h = mods_int(h, m->info[k]);
         h = mods_trans(h, &m->tr);
         h = mods_fnv(h, m->trName, sizeof(m->trName));
         h = mods_fnv(h, m->fuseName, sizeof(m->fuseName));

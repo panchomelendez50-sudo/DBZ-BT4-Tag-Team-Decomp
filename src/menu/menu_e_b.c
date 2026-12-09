@@ -62,6 +62,16 @@ extern void Port_MenuFill(int on);
 TeamSel *gTeamSel = NULL;
 
 extern s32 ChrTbl_GetCost(s32 chara);
+#ifdef PORT
+/* A member's cost in a team: a new fighter's dp= (its mod.txt), else its character's. */
+static s32 TsMember_Cost(const TsMember *mb) {
+    extern int Port_SkinInfo(int code, int field, int fallback);
+    return Port_SkinInfo(mb->color, 1, ChrTbl_GetCost(mb->chara));
+}
+#define TS_MEMBER_COST(mb) TsMember_Cost(&(mb))
+#else
+#define TS_MEMBER_COST(mb) ChrTbl_GetCost((mb).chara)
+#endif
 extern s32 ChrTbl_IsRelated(s32 a, s32 b);
 extern void Bt4Costume_AttachCaption(MFlash *flash, MFlashRef *ref, s32 chara, s32 number, s32 total, const u16 *name, void *storage);
 extern void TextBox_Init(MTextBox *box, void *text, u32 preset);
@@ -110,7 +120,7 @@ void TeamSel_SumCost(s32 side, s32 skipCur) {
         gTeamSel->side[side]->cost = 0;
         for (i = 0; i < gTeamSel->side[side]->memberCount; i++) {
             if (i != gTeamSel->side[side]->cur || !skipCur) {
-                gTeamSel->side[side]->cost += ChrTbl_GetCost(gTeamSel->side[side]->member[i].chara);
+                gTeamSel->side[side]->cost += TS_MEMBER_COST(gTeamSel->side[side]->member[i]);
             }
         }
     }
@@ -1535,7 +1545,7 @@ void TeamSel_Draw(void) {
             sprintf(name2, "mc_dp_num_%03d", j);
             Flash_FindLabel(flash, name, name2, &ref);
             if (j < gTeamSel->side[i]->memberCount) {
-                cost = ChrTbl_GetCost(gTeamSel->side[i]->member[j].chara);
+                cost = TS_MEMBER_COST(gTeamSel->side[i]->member[j]);
                 uv.x0 = (cost % 4) * 0x20;
                 uv.x1 = uv.x0 + 0x20;
                 uv.y0 = (cost / 4) * 0x20;
