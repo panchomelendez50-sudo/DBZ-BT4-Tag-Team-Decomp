@@ -163,6 +163,7 @@ typedef struct Mod {
     int items[8];              /* (a new fighter) Z-items it always has in a fight (up to 8, the eighth the special) */
     int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
     int platesSet[3];
+    char partner[3][64];       /* partner1= .. partner3=@Mod: the fighter the technique of super slot 2..4 brings in */
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
     int charaList[8];          /* every fighter it has files of (more than one: a batch of mods in one folder) */
@@ -869,6 +870,9 @@ static void read_settings(Mod *m) {
             int *t = m->plates[line[5] - '1'];
             m->platesSet[line[5] - '1'] = sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
                                                  &t[6], &t[7]) > 0;
+        } else if (strncmp(line, "partner", 7) == 0 && line[7] >= '1' && line[7] <= '3' && line[8] == '\0') {
+            snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
+            m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
                    &m->items[5], &m->items[6], &m->items[7]);
@@ -948,6 +952,11 @@ static void write_settings(const Mod *m) {
     if (m->items[0] || m->items[1] || m->items[2] || m->items[3] || m->items[4] || m->items[5] || m->items[6] || m->items[7]) {
         fprintf(fp, "items=%d,%d,%d,%d,%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3], m->items[4],
                 m->items[5], m->items[6], m->items[7]);
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->partner[k][0] != '\0') {
+            fprintf(fp, "partner%d=@%s\n", k + 1, m->partner[k]);
+        }
     }
     for (k = 0; k < 3; k++) {
         if (m->platesSet[k]) {
@@ -13506,6 +13515,31 @@ int Port_SkinOwnItems(int code) {
 }
 
 /* The Z-items a costume code's fighter always has (4 ids into outAddr, 0 none); how many. */
+/* The partner a new fighter's technique (super slot 2..4) brings in when its mod.txt names one (partner<n>=@Mod):
+   that mod's template and the costume code of its skin, so the battle loads the mod's own model. 0: the
+   technique's own (the table of its parameters). */
+int Port_SkinPartner(int code, int slot, int *chara, int *costume) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8 || slot < 2 || slot > 4) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->partner[slot - 2][0] == '\0') {
+        return 0;
+    }
+    t = mod_by_name(m->partner[slot - 2]);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return 0;
+    }
+    *chara = target_of(&sMod[t]);
+    *costume = 8 + sk * 4;
+    return 1;
+}
+
 /* The item-set plate (1..3, 0 = none) of the fighter BattleSetup_SetMember is setting up, from the character
    select: a new fighter then fights with its items<plate>= (or items= without one). */
 static int sItemPlate;
@@ -15584,6 +15618,7 @@ static uint64_t mods_fingerprint(int baseOnly) {
         h = mods_int(h, m->voice);
         for (k = 0; k < 8; ++k) h = mods_int(h, m->items[k]);
         for (k = 0; k < 24; ++k) h = mods_int(h, m->plates[k / 8][k % 8]);
+        h = mods_fnv(h, m->partner, sizeof(m->partner));
         h = mods_trans(h, &m->tr);
         h = mods_fnv(h, m->trName, sizeof(m->trName));
         h = mods_fnv(h, m->fuseName, sizeof(m->fuseName));

@@ -1295,6 +1295,13 @@ s32 BtlSuper_GetThrowChara(BtlTechBChr *chr, s32 slot) {
     BtlSuperData *tbl = BtlChar_GetObj(chr)->super;
     s32 costume = BtlMember_GetActive(chr)->costume & 3;
 #ifdef PORT
+    {
+        extern int Port_SkinPartner(int code, int slot, int *chara, int *costume);
+        int pc, pk;
+        if (Port_SkinPartner(BtlMember_GetActive(chr)->costume, slot, &pc, &pk)) return pc; /* (another mod) */
+    }
+#endif
+#ifdef PORT
     extern int Port_ZwNormalizeCostume(int code);
     costume = Port_ZwNormalizeCostume(BtlMember_GetActive(chr)->costume) & 3;
 #endif
@@ -1306,6 +1313,13 @@ s32 BtlSuper_GetThrowCostume(BtlTechBChr *chr, s32 slot) {
     BtlSuperData *tbl = BtlChar_GetObj(chr)->super;
     s32 costume = BtlMember_GetActive(chr)->costume;
     s32 i = slot - 2;
+#ifdef PORT
+    {
+        extern int Port_SkinPartner(int code, int slot, int *chara, int *costume);
+        int pc, pk;
+        if (Port_SkinPartner(costume, slot, &pc, &pk)) return pk;
+    }
+#endif
 #ifdef PORT
     extern int Port_ZwIsCostume(int code), Port_ZwNormalizeCostume(int code);
     if (Port_ZwIsCostume(costume) && BtlSuper_GetThrowChara(chr, slot) == BtlMember_GetActive(chr)->chara)
