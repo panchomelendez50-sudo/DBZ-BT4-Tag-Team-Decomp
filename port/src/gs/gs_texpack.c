@@ -654,8 +654,7 @@ static size_t image_bytes(const TexPackImage *img) {
 /* Called with sLock held: a file read, into its entry */
 static void store(uint32_t id, int ok, const TexPackImage *img) {
     Entry *e = ent(id);
-    if (id >= HD_BASE) fprintf(stderr, "bt4: HD picture read: %s %s %ux%u
-", e->path, ok ? "ok" : "FAILED", ok ? img->w : 0, ok ? img->h : 0);
+    if (id >= HD_BASE) fprintf(stderr, "bt4: HD picture read: %s %s %ux%u\n", e->path, ok ? "ok" : "FAILED", ok ? img->w : 0, ok ? img->h : 0);
     if (!ok) {
         e->state = 3;
         return;

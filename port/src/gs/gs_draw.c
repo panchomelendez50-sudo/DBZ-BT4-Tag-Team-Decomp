@@ -1293,8 +1293,7 @@ static GsTex texture_get(int ctx, int menuHd, int vu) {
             int k = (id - 0x40000000) & 63, st = got + 1;
             if (st >= 0 && st < 4 && !seen[k][st]) {
                 seen[k][st] = 1;
-                fprintf(stderr, "bt4: HD picture draw: id %d got %d slots %d %ux%u vu %d
-", id - 0x40000000, got,
+                fprintf(stderr, "bt4: HD picture draw: id %d got %d slots %d %ux%u vu %d\n", id - 0x40000000, got,
                         sBackend->texSlotsLeft(), (unsigned)tw, (unsigned)th, (int)vu);
             }
         }
