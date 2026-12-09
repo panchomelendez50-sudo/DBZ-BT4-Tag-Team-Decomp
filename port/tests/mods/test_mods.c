@@ -10,6 +10,12 @@
  * Ends with "mods OK"; a failed check prints it and exits with 1. */
 #include "../../src/gs/mods.c"
 
+/* (in the game: port/src/plat_mods.c; no new fighters here) */
+int Port_SkinModId(int code) {
+    (void)code;
+    return -1;
+}
+
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef _WIN32
