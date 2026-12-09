@@ -9134,14 +9134,59 @@ int Port_CharaOfFile(int id) {
  * whatever of them the three fighters' model files lack is taken from the
  * game's fighters of that scene (fuseAnim: which scene), in copies of their files (<data>/modmgr/cache) served in
  * their place. */
-static const int kMotionDonor[5][3] = { /* the fighter, the partner, the result */
+static const int kMotionDonor[5][3] = { /* the fighter, the partner, the result (of the original roster) */
     {3, 34, 53},  /* 1 Goku (End) & Vegeta (2nd Form): Super Gogeta */
     {46, 44, 48}, /* 2 Goten & Kid Trunks: Gotenks */
     {10, 38, 54}, /* 3 the SSJ4 pair: Gogeta Super Saiyan 4 */
     {3, 34, 51},  /* 4 the Potara: Vegito */
     {-1, -1, -1},
 };
+static void trans_own(int who, PortTrans *t);
 static void trans_get(int who, PortTrans *out);
+
+/* The roster may be reordered (fighters swapped or replaced in their slots): the partner of each scene is taken from
+   the game's own fusion that gives the scene's result (the fighter's model first, then any fighter's), and the fixed
+   table only when none is found. */
+static int sSceneDonor[4][3];
+static int sSceneDonorDone;
+
+static void scene_donors(void) {
+    int s, i, k, j;
+
+    if (sSceneDonorDone) {
+        return;
+    }
+    sSceneDonorDone = 1;
+    for (s = 0; s < 4; s++) {
+        int actor = kMotionDonor[s][0], res = kMotionDonor[s][2], found = 0;
+
+        memcpy(sSceneDonor[s], kMotionDonor[s], sizeof(sSceneDonor[s]));
+        for (i = -1; i < CHARA_COUNT && !found; i++) {
+            int who = i < 0 ? actor : i;
+            PortTrans t;
+
+            if (i == actor) {
+                continue;
+            }
+            trans_own(who, &t);
+            for (k = 0; k < 3 && !found; k++) {
+                int lead = t.fuseLead[k];
+
+                if (t.fuse[k] != res) {
+                    continue;
+                }
+                for (j = 0; j < 4 && lead < 0; j++) {
+                    lead = t.partner[k][j];
+                }
+                if (lead >= 0 && lead < CHARA_COUNT) {
+                    sSceneDonor[s][0] = who;
+                    sSceneDonor[s][1] = lead;
+                    found = 1;
+                }
+            }
+        }
+    }
+}
 static int sMotionDonor[CHARA_COUNT]; /* per fighter of the roster: whose motions it takes, -1 none */
 static int sMotionModDonor[MAX_MODS]; /* per mod (a new fighter) */
 
@@ -9163,6 +9208,7 @@ static void motion_need(void) {
         return;
     }
     sMotionDirty = 0;
+    sSceneDonorDone = 0;
     for (i = 0; i < CHARA_COUNT; i++) {
         sMotionDonor[i] = -1;
     }
@@ -9190,9 +9236,10 @@ static void motion_need(void) {
             for (j = 0; j < 4 && lead < 0; j++) {
                 lead = t.partner[k][j];
             }
-            motion_mark(who, kMotionDonor[set - 1][0]);
-            motion_mark(lead, kMotionDonor[set - 1][1]);
-            motion_mark(t.fuse[k], kMotionDonor[set - 1][2]);
+            scene_donors();
+            motion_mark(who, sSceneDonor[set - 1][0]);
+            motion_mark(lead, sSceneDonor[set - 1][1]);
+            motion_mark(t.fuse[k], sSceneDonor[set - 1][2]);
         }
     }
 }
