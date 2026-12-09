@@ -1312,6 +1312,15 @@ static void rebuild(void) {
             }
         }
     }
+    for (i = 0; i < sModCount; i++) { /* (mi-version) what became of each new fighter, in bt3_log.txt */
+        if (sMod[i].isNew && !editor_scratch(sMod[i].name)) {
+            for (j = 0; j < sSkinCount && sSkin[j] != i; j++) {
+            }
+            fprintf(stderr, "bt4: new fighter '%s': on %d, problem %d, template %d, warrior %d -> %s\n", sMod[i].name,
+                    sMod[i].on, sMod[i].problem, target_of(&sMod[i]), sMod[i].warrior,
+                    j < sSkinCount ? "on the mod grid" : "NOT on the mod grid");
+        }
+    }
 }
 
 static void save(void) {
