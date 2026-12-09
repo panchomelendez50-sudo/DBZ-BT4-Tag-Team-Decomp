@@ -318,6 +318,33 @@ int TexPack_ExtraFolder(void) {
     return extra_folder(path, sizeof(path));
 }
 
+/* (mi-version) The HD pictures a mod brings with it: <data>/mods/<mod>/hd/, named as the packs name them, for every
+   mod switched on in <data>/mods/enabled.txt. They come before textures_extra and the packs (the first found wins), so
+   a fighter exported as a mod keeps its HD pictures wherever the mod goes. */
+static void mod_hd_folders(void) {
+    extern const char *Port_GameSharedData(void); /* gs/game_profile.c */
+    const char *root = getenv("BT3_DATA");
+    char list[2048], line[512], dir[2600];
+    SDL_PathInfo at;
+    FILE *fp;
+
+    if (root == NULL) root = Port_GameSharedData();
+    if (root == NULL) root = "gamedata";
+    SDL_snprintf(list, sizeof(list), "%s/mods/enabled.txt", root);
+    fp = fopen(list, "r");
+    if (fp == NULL) return;
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        uint32_t before = sCount;
+        line[strcspn(line, "\r\n")] = '\0';
+        if (line[0] == '\0') continue;
+        SDL_snprintf(dir, sizeof(dir), "%s/mods/%s/hd/", root, line);
+        if (!SDL_GetPathInfo(dir, &at) || at.type != SDL_PATHTYPE_DIRECTORY) continue;
+        SDL_EnumerateDirectory(dir, walk, NULL);
+        fprintf(stderr, "bt4: texture pack: %u HD pictures of the mod %s\n", sCount - before, line);
+    }
+    fclose(fp);
+}
+
 void TexPack_Init(void) {
     char nextToProgram[2048];
     const char *root = getenv("BT3_TEXTURES");
@@ -338,6 +365,7 @@ void TexPack_Init(void) {
     char extra[2048];
     int useExtra = sExtraOn && extra_folder(extra, sizeof(extra));
     int useRoot = root[0] != '\0' && SDL_GetPathInfo(root, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+    mod_hd_folders();
     if (!useRoot && !useExtra) {
         free(dir);
         return;
