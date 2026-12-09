@@ -2736,6 +2736,10 @@ typedef struct BObjBindView {
 /* BT4 stores these tables once per fighter rather than inside every costume.
    They remain live until the scene's resource manager shuts down. */
 static void *sBt4CharaPack[250][5];
+#ifdef PORT
+#define BT4_SKIN_PACKS 256
+static void *sBt4SkinPack[BT4_SKIN_PACKS][2]; /* a new fighter's own 750 / 1000 (its mod folder), by skin */
+#endif
 extern s32 File_GetSize(s32 id);
 extern void *File_LoadSync(s32 id, void *buf, s32 unused);
 extern unsigned Port_GameBigAlloc(int size);
@@ -2752,6 +2756,14 @@ void Bt4_FreeCharaPacks(void) {
             sBt4CharaPack[c][k] = NULL;
         }
     }
+#ifdef PORT
+    for (c = 0; c < BT4_SKIN_PACKS; c++) for (k = 0; k < 2; k++) {
+        if (sBt4SkinPack[c][k] != NULL) {
+            Heap_Free(sBt4SkinPack[c][k]);
+            sBt4SkinPack[c][k] = NULL;
+        }
+    }
+#endif
 }
 
 static void *Bt4_CharaPackById(s32 c, s32 kind) {
@@ -2779,6 +2791,27 @@ static s32 Bt4_MoveDonor(BObjSlot *slot) {
 }
 
 static void *Bt4_CharaPack(BObjSlot *slot, s32 kind) {
+#ifdef PORT
+    /* A new fighter whose mod folder has its own parametros_750.bin (techniques, skills, cameras...) or
+       lista_1000.bin (the command list): those, not its template's. */
+    s32 file = slot->file[1].id;
+    if (file >= 0x100000 && file < 0x110000 && kind >= 0 && kind < 2) {
+        extern s32 Port_SkinCharaPackSize(s32 file, s32 kind);
+        extern s32 Port_SkinCharaPackRead(s32 file, s32 kind, void *dst, s32 size);
+        s32 skin = (file - 0x100000) / 16, size;
+        if (skin < BT4_SKIN_PACKS) {
+            if (sBt4SkinPack[skin][kind] == NULL && (size = Port_SkinCharaPackSize(file, kind)) > 0) {
+                void *buf = (void *)Port_GameBigAlloc(size);
+                if (buf != NULL && Port_SkinCharaPackRead(file, kind, buf, size)) {
+                    sBt4SkinPack[skin][kind] = buf;
+                } else if (buf != NULL) {
+                    Heap_Free(buf);
+                }
+            }
+            if (sBt4SkinPack[skin][kind] != NULL) return sBt4SkinPack[skin][kind];
+        }
+    }
+#endif
     return Bt4_CharaPackById(Bt4_MoveDonor(slot), kind);
 }
 

@@ -9071,6 +9071,55 @@ int Port_SkinFile(int chara, int code, int kind, int variant) {
 }
 
 /* The character a model file id belongs to (the game derives it from the id). */
+/* A new fighter's own BT4 pack for the battle (bobj_a.c Bt4_CharaPack): kind 0 = <mod>/parametros_750.bin (the
+   750: techniques, skills, cameras), 1 = <mod>/lista_1000.bin (the command list). `id`: its animation file id.
+   Size 0: none (its template's is used). A 750 must have the 3 parts of the game's. */
+static int skin_pack_path(int id, int kind, char *path, size_t size) {
+    Mod *m;
+
+    if (id < SKIN_FILE || kind < 0 || kind > 1) return 0;
+    m = skin_mod((id - SKIN_FILE) / 16);
+    if (m == NULL || !m->isNew || m->warrior) return 0;
+    snprintf(path, size, "%s/%s", m->dir, kind == 0 ? "parametros_750.bin" : "lista_1000.bin");
+    return 1;
+}
+
+int Port_SkinCharaPackSize(int id, int kind) {
+    char path[700];
+    long len;
+    uint8_t *d;
+    int ok;
+
+    if (!skin_pack_path(id, kind, path, sizeof(path))) return 0;
+    d = read_all(path, &len);
+    if (d == NULL) return 0;
+    ok = len >= 16 && len < 0x400000;
+    if (ok && kind == 0) {
+        uint32_t n, o[4];
+        memcpy(&n, d, 4);
+        memcpy(o, d + 4, 16);
+        ok = n == 3 && o[0] <= o[1] && o[1] <= o[2] && o[2] <= o[3] && o[3] <= (uint32_t)len && o[2] - o[1] >= 0x3000;
+    }
+    free(d);
+    return ok ? (int)len : 0;
+}
+
+int Port_SkinCharaPackRead(int id, int kind, void *dst, int size) {
+    char path[700];
+    long len;
+    uint8_t *d;
+
+    if (!skin_pack_path(id, kind, path, sizeof(path))) return 0;
+    d = read_all(path, &len);
+    if (d == NULL || len != size) {
+        free(d);
+        return 0;
+    }
+    memcpy(dst, d, (size_t)size);
+    free(d);
+    return 1;
+}
+
 int Port_CharaOfFile(int id) {
     if (id >= SKIN_FILE) {
         Mod *m = skin_mod((id - SKIN_FILE) / 16);
