@@ -2192,6 +2192,10 @@ f32 TeamSel_Input(s32 *result) {
                         if (CUR_CELL.id == TS_CUSTOM) {
                             ItemPanel_SetChara(CUR_N, CUR_SIDE->chara, CUR_MEMBER.customCol + CUR_MEMBER.customRow * TS_COLS, 0, 1);
                         } else {
+#ifdef PORT
+                            { extern void Port_SetPanelSkin(int side, int code);
+                              Port_SetPanelSkin(CUR_N, sZwSel[CUR_N] >= 0 ? PORT_SKIN_CODE(sZwSel[CUR_N], 0) : 0); }
+#endif
                             ItemPanel_SetChara(CUR_N, CUR_SIDE->chara,
 #ifdef PORT
                                               sZwSel[CUR_N]>=0?PortZw_TeamPreset(CUR_N):

@@ -69,6 +69,18 @@ s32 ChrTbl_GetLevel(s32 chara, s32 slot, s32 fromRec) {
     return table[chara].baseLevel + level;
 }
 
+#ifdef PORT
+/* The highest level a character reaches: its base plus the levels of its experience list (up to the first 0). */
+s32 ChrTbl_GetMaxLevel(s32 chara) {
+    ChrTblFile *file = CHRTBL_FILE;
+    ChrTblEntry *table = (ChrTblEntry *)CHRTBL_SECTION(file, charaOffset);
+    s32 n = 0;
+
+    while (n < CHRTBL_EXP_COUNT - 1 && table[chara].exp[n] != 0) n++;
+    return table[chara].baseLevel + n;
+}
+#endif
+
 /* The experience value of the level the customisation slot has reached. */
 s32 ChrTbl_GetExp(s32 chara, s32 slot) {
     ChrTblFile *file = CHRTBL_FILE;

@@ -2242,6 +2242,9 @@ void CharSel_Input(s32 *running) {
                     if (CS_CELL.id == MCHR_CUSTOM) {
                         ItemPanel_SetChara(CS_N, CS_SIDE->chara, CS_SIDE->customCol + CS_SIDE->customRow * 7, 0, 1);
                     } else {
+#ifdef PORT
+                        { extern void Port_SetPanelSkin(int side, int code); Port_SetPanelSkin(CS_N, gPortSelSkin[CS_N]); }
+#endif
                         ItemPanel_SetChara(CS_N, CS_SIDE->chara, CS_SIDE->col + CS_SIDE->row * 7, CS_SIDE->customPlate - 1, 0);
                     }
                     ItemPanel_Show(CS_N);

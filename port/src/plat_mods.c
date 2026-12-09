@@ -13575,6 +13575,32 @@ void Port_SetItemPlate(int plate) {
     sItemPlate = plate;
 }
 
+/* The item panel of the character selects (ItemPanel_SetChara): the costume code of the fighter whose plate a side
+   is looking at, set by the select just before; a new fighter's panel shows its own items (items<plate>=). */
+static int sPanelSkin[2];
+void Port_SetPanelSkin(int side, int code) {
+    if (side >= 0 && side < 2) sPanelSkin[side] = code;
+}
+
+int Port_SkinItems(int code, uint32_t outAddr);
+int Port_SkinOwnItems(int code);
+
+/* The items a new fighter shows on item-set plate `plate` of side `side`'s panel (the code set just before is used
+   once): the count, -1 when the side's fighter is not a new fighter of its own. */
+int Port_PanelSkinItems(int side, int plate, int32_t *out) {
+    int code, keep, n;
+
+    if (side < 0 || side >= 2) return -1;
+    code = sPanelSkin[side];
+    sPanelSkin[side] = 0;
+    if (code < 8 || !Port_SkinOwnItems(code)) return -1;
+    keep = sItemPlate;
+    sItemPlate = plate;
+    n = Port_SkinItems(code, (uint32_t)(uintptr_t)out);
+    sItemPlate = keep;
+    return n;
+}
+
 int Port_SkinItems(int code, uint32_t outAddr) {
     int32_t *out = (int32_t *)(uintptr_t)outAddr;
     Mod *m;
