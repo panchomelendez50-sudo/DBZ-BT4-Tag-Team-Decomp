@@ -653,7 +653,7 @@ static size_t image_bytes(const TexPackImage *img) {
 
 /* Called with sLock held: a file read, into its entry */
 static void store(uint32_t id, int ok, const TexPackImage *img) {
-    Entry *e = &sEntries[id];
+    Entry *e = ent(id);
     if (!ok) {
         e->state = 3;
         return;
@@ -681,7 +681,7 @@ static int SDLCALL reader(void *unused) {
         }
         id = sQueue[sTail++ & (QUEUE - 1)];
         SDL_UnlockMutex(sLock);
-        ok = load(&sEntries[id], &img);
+        ok = load(ent(id), &img);
         SDL_LockMutex(sLock);
         store(id, ok, &img);
         SDL_UnlockMutex(sLock);
@@ -699,7 +699,7 @@ static void trim(uint32_t keep) {
     while (sHeldBytes > sBudget / 4 * 3 && sHeldCount > 0) {
         uint32_t i, old = sHeldCount;
         for (i = 0; i < sHeldCount; i++) {
-            if (sHeld[i] != keep && (old == sHeldCount || sEntries[sHeld[i]].used < sEntries[sHeld[old]].used)) {
+            if (sHeld[i] != keep && (old == sHeldCount || ent(sHeld[i])->used < ent(sHeld[old])->used)) {
                 old = i;
             }
         }
@@ -707,7 +707,7 @@ static void trim(uint32_t keep) {
             return;
         }
         {
-            Entry *e = &sEntries[sHeld[old]];
+            Entry *e = ent(sHeld[old]);
             image_free(&e->img);
             sHeldBytes -= e->held;
             e->held = 0;
@@ -722,14 +722,14 @@ int TexPack_Get(int id, TexPackImage *img) {
     Entry *e;
     int r;
 
-    if (id < 0 || (uint32_t)id >= sCount) {
-        return -1;
+    if (id < 0 || ((uint32_t)id >= sCount && ((uint32_t)id < HD_BASE || (uint32_t)id - HD_BASE >= (uint32_t)sHdN))) {
+        return -1; /* (a Z Warrior's / mod's HD picture: id HD_BASE + k, its entry in sHd) */
     }
     if (sSync < 0) {
         const char *mb = getenv("BT3_PACK_MB");
         sSync = getenv("BT3_PACK_SYNC") != NULL && atoi(getenv("BT3_PACK_SYNC")) != 0;
         sBudget = mb != NULL && atoi(mb) > 0 ? (size_t)atoi(mb) << 20 : TEXPACK_BUDGET;
-        sHeld = malloc(sCount * sizeof(uint32_t));
+        sHeld = malloc((sCount + HD_MAX) * sizeof(uint32_t));
         sLock = SDL_CreateMutex();
         sWake = SDL_CreateCondition();
         if (!sSync && sLock != NULL && sWake != NULL) {
@@ -739,7 +739,7 @@ int TexPack_Get(int id, TexPackImage *img) {
             sSync = 1;
         }
     }
-    e = &sEntries[id];
+    e = ent((uint32_t)id);
     SDL_LockMutex(sLock);
     /* Pending requests must also let a budget-blocked reader make progress.
        Keep the requested image; no other TexPack_Get borrow is live here. */
