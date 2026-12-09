@@ -7,6 +7,7 @@
 #include <stdlib.h>
 long Port_BankSize(const char *p){(void)p;return -1;}
 const char *Port_ModRedirect(const char *p){(void)p;return NULL;}
+const char *Port_ModVoicePath(const char *p){(void)p;return NULL;}
 int Port_NetSession(void){return 0;}
 void Port_GokuCostumePath(const char *relative,char *path,unsigned capacity){
     if(capacity)snprintf(path,capacity,"%s",relative);
