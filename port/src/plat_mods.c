@@ -160,7 +160,7 @@ typedef struct Mod {
     char warriorFusePartner[3][80]; /* Warrior recipe partner, stock name or mod/folder. */
     uint8_t *chipData;         /* the chip built last (5504 bytes), NULL = none */
     int voice;                 /* (a new fighter) whose voice and sounds it has, -1 its template's */
-    int items[4];              /* (a new fighter) Z-items it always has in a fight */
+    int items[8];              /* (a new fighter) Z-items it always has in a fight (up to 8, the eighth the special) */
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
     int charaList[8];          /* every fighter it has files of (more than one: a batch of mods in one folder) */
@@ -864,7 +864,8 @@ static void read_settings(Mod *m) {
         } else if (strcmp(line, "voice") == 0) {
             m->voice = atoi(v);
         } else if (strcmp(line, "items") == 0) {
-            sscanf(v, "%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3]);
+            sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
+                   &m->items[5], &m->items[6], &m->items[7]);
         } else if (strcmp(line, "stats") == 0) { /* stats=health,kiStart,unk8,blastStocks (res.unk section 7) */
             m->statsSet = sscanf(v, "%d,%d,%d,%d", &m->stats[0], &m->stats[1], &m->stats[2], &m->stats[3]) == 4;
         } else if (strcmp(line, "author") == 0) {
@@ -938,8 +939,9 @@ static void write_settings(const Mod *m) {
     if (m->voice >= 0) {
         fprintf(fp, "voice=%d\n", m->voice);
     }
-    if (m->items[0] || m->items[1] || m->items[2] || m->items[3]) {
-        fprintf(fp, "items=%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3]);
+    if (m->items[0] || m->items[1] || m->items[2] || m->items[3] || m->items[4] || m->items[5] || m->items[6] || m->items[7]) {
+        fprintf(fp, "items=%d,%d,%d,%d,%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3], m->items[4],
+                m->items[5], m->items[6], m->items[7]);
     }
     if (m->statsSet) {
         fprintf(fp, "stats=%d,%d,%d,%d\n", m->stats[0], m->stats[1], m->stats[2], m->stats[3]);
@@ -13497,7 +13499,7 @@ int Port_SkinItems(int code, uint32_t outAddr) {
     Mod *m;
     int k, n = 0;
 
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 8; k++) { /* (outAddr: 8 ids) */
         out[k] = 0;
     }
     if (code < 8) {
@@ -13505,7 +13507,7 @@ int Port_SkinItems(int code, uint32_t outAddr) {
     }
     ensure();
     m = skin_mod((code - 8) / 4);
-    for (k = 0; m != NULL && k < 4; k++) {
+    for (k = 0; m != NULL && k < 8; k++) {
         out[k] = m->items[k];
         n += m->items[k] != 0;
     }
@@ -15556,7 +15558,7 @@ static uint64_t mods_fingerprint(int baseOnly) {
         h = mods_int(h, m->isNew);
         h = mods_int(h, target_of(m));
         h = mods_int(h, m->voice);
-        for (k = 0; k < 4; ++k) h = mods_int(h, m->items[k]);
+        for (k = 0; k < 8; ++k) h = mods_int(h, m->items[k]);
         h = mods_trans(h, &m->tr);
         h = mods_fnv(h, m->trName, sizeof(m->trName));
         h = mods_fnv(h, m->fuseName, sizeof(m->fuseName));

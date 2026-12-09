@@ -1453,11 +1453,12 @@ void BtlMember_ApplyItems(BattleMember *m) {
                 memset(&equipped, 0, sizeof(equipped)); /* (a new fighter: not its template's customization) */
             }
         }
-        s32 own[4];
+        s32 own[8];
         if (m->costume >= 8 && !restricted && !BtlZw_BalancedCostume(m->costume) && Port_SkinItems(m->costume, own) > 0) {
             s32 slot = 0;
-            for (i = 0; i < 4; ++i) {
+            for (i = 0; i < 8; ++i) {
                 if (own[i] <= 0 || own[i] > SAVE_ITEM_COUNT) continue;
+                if (equipped.id[i] == 0) { equipped.id[i] = own[i]; continue; } /* (its place as given: the 8th the special) */
                 while (slot < 8 && equipped.id[slot] != 0) ++slot;
                 if (slot == 8) break;
                 equipped.id[slot++] = own[i];
