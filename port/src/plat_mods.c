@@ -9237,8 +9237,16 @@ static void motion_need(void) {
                 lead = t.partner[k][j];
             }
             scene_donors();
-            motion_mark(who, sSceneDonor[set - 1][0]);
-            motion_mark(lead, sSceneDonor[set - 1][1]);
+            {
+                /* Each model carries the motions of ITS side of the scene (Goku/Goten left, Vegeta/Trunks right),
+                   whoever starts the fusion: when the fighter is the game's right-side one, or its partner the
+                   left-side one, the sides are swapped. */
+                int left = sSceneDonor[set - 1][0], right = sSceneDonor[set - 1][1];
+                int swap = who == right || lead == left;
+
+                motion_mark(who, swap ? right : left);
+                motion_mark(lead, swap ? left : right);
+            }
             motion_mark(t.fuse[k], sSceneDonor[set - 1][2]);
         }
     }
