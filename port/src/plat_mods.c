@@ -161,6 +161,7 @@ typedef struct Mod {
     uint8_t *chipData;         /* the chip built last (5504 bytes), NULL = none */
     int voice;                 /* (a new fighter) whose voice and sounds it has, -1 its template's */
     int items[4];              /* (a new fighter) Z-items it always has in a fight */
+    int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
     int charaList[8];          /* every fighter it has files of (more than one: a batch of mods in one folder) */
     int charaCount;
@@ -864,6 +865,8 @@ static void read_settings(Mod *m) {
             m->voice = atoi(v);
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3]);
+        } else if (strcmp(line, "stats") == 0) { /* stats=health,kiStart,unk8,blastStocks (res.unk section 7) */
+            m->statsSet = sscanf(v, "%d,%d,%d,%d", &m->stats[0], &m->stats[1], &m->stats[2], &m->stats[3]) == 4;
         } else if (strcmp(line, "author") == 0) {
             snprintf(m->author, sizeof(m->author), "%s", v);
         } else if (strcmp(line, "version") == 0) {
@@ -937,6 +940,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->items[0] || m->items[1] || m->items[2] || m->items[3]) {
         fprintf(fp, "items=%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3]);
+    }
+    if (m->statsSet) {
+        fprintf(fp, "stats=%d,%d,%d,%d\n", m->stats[0], m->stats[1], m->stats[2], m->stats[3]);
     }
     if (m->white[0] != '\0') {
         fprintf(fp, "white=%s\n", m->white);
@@ -13428,6 +13434,19 @@ int Port_SkinVoice(int chara, int code) {
         return own_voice_chara((code - 8) / 4);
     }
     return m != NULL && m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : chara;
+}
+
+/* A new fighter's own parameter `field` (0 health, 1 ki at the start, 2 ?, 3 blast stocks) by its costume code, or
+   `fallback` (its template's) when the mod has no stats= or the fighter is not a new one (a warrior keeps its own). */
+int Port_SkinParam(int code, int field, int fallback) {
+    Mod *m;
+
+    if (code < 8 || field < 0 || field > 3) {
+        return fallback;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->statsSet && !m->warrior ? m->stats[field] : fallback;
 }
 
 /* The Z-items a costume code's fighter always has (4 ids into outAddr, 0 none); how many. */

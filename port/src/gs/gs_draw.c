@@ -1288,15 +1288,6 @@ static GsTex texture_get(int ctx, int menuHd, int vu) {
     if (sTexPackOn && TexPack_Count() != 0 && (sTexPack3D || vu == 0)) {
         int id = TexPack_Lookup(tbp, tbw, psm, tw, th, (uint32_t)((t0 >> 34) & 1), cbp, cpsm, &packMaxAlpha);
         int got = id >= 0 ? TexPack_Get(id, &pack) : -1;
-        if (TexPack_IsHd(id)) { /* (diagnóstico: una línea por estado de cada foto HD) */
-            static int seen[64][4];
-            int k = (id - 0x40000000) & 63, st = got + 1;
-            if (st >= 0 && st < 4 && !seen[k][st]) {
-                seen[k][st] = 1;
-                fprintf(stderr, "bt4: HD picture draw: id %d got %d slots %d %ux%u vu %d\n", id - 0x40000000, got,
-                        sBackend->texSlotsLeft(), (unsigned)tw, (unsigned)th, (int)vu);
-            }
-        }
         if (got > 0 && sBackend->texSlotsLeft() >= pack.levels && pack_budget_take(&pack)) {
             replaced = 1;
             gGpuTexReplaced++;

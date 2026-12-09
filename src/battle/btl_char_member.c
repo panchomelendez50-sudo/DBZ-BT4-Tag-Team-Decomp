@@ -164,6 +164,9 @@ static s32 BtlMember_BaseMaximum(BtlMemberChr *chr,s32 member) {
     if (BtlZw_BalancedMember(chr, member)) return 40000;
 #endif
     s32 maximum=gBtlChars->paramTbl[m->chara].healthMax;
+#ifdef PORT
+    { extern s32 Port_SkinParam(s32 code, s32 field, s32 fallback); maximum = Port_SkinParam(m->costume, 0, maximum); }
+#endif
     const Bt4BalanceRule *balance = Bt4Balance_Rule(m->chara);
     maximum += balance->health * 10000;
 #ifdef BT4_TAG_TEAM_EXPANDED
@@ -289,7 +292,12 @@ void BtlMember_LoadParams(BtlMemberChr *chr, s32 member, s32 init, f32 healthPct
     }
     g->kiMax = 100000;
     s32 stocks = Bt4Balance_Rule(m->chara)->stocks;
+#ifdef PORT
+    { extern s32 Port_SkinParam(s32 code, s32 field, s32 fallback);
+      g->blastMax = (stocks ? stocks : Port_SkinParam(m->costume, 3, gBtlChars->paramTbl[m->chara].blastStocks)) * 100000; }
+#else
     g->blastMax = (stocks ? stocks : gBtlChars->paramTbl[m->chara].blastStocks) * 100000;
+#endif
     if (init) {
         g->health = g->healthMax * healthPct / 100.0f;
 #ifdef PORT
@@ -301,7 +309,12 @@ void BtlMember_LoadParams(BtlMemberChr *chr, s32 member, s32 init, f32 healthPct
         g->health = BtlUtil_Max(g->health, 1);
         g->healthMax = BtlUtil_Max(g->healthMax, g->health);
         s32 bars = Bt4Balance_Rule(m->chara)->start;
+#ifdef PORT
+        { extern s32 Port_SkinParam(s32 code, s32 field, s32 fallback);
+          g->ki = bars ? bars * 20000 : Port_SkinParam(m->costume, 1, gBtlChars->paramTbl[m->chara].kiStart); }
+#else
         g->ki = bars ? bars * 20000 : gBtlChars->paramTbl[m->chara].kiStart;
+#endif
         if (BtlMember_HasAbilityOf(chr, member, 0x18)) {
             g->ki = 0;
         } else if (BtlMember_HasAbilityOf(chr, member, 0x19)) {
