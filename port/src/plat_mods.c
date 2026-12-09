@@ -295,6 +295,7 @@ static int bt3_appearance(int who) {
 
 static const char *root(void);
 static long file_size(const char *path);
+const char *Port_ModVoicePath(const char *rel); /* (mi-version) a new fighter's own voice, below */
 
 #include "gs/game_profile.h"
 #include "zw_crash.h"
@@ -9221,6 +9222,10 @@ const char *Port_ModRedirect(const char *rel) {
 
     /* (online too: a match is only played between games whose data and mods are the same, Port_ModsFingerprint) */
     ensure();
+    {
+        const char *v = Port_ModVoicePath(rel); /* (mi-version) a new fighter's own voice */
+        if (v != NULL) return v;
+    }
     if (strncmp(rel, "pzs4us1/", 8) == 0 && isdigit((unsigned char)rel[8])) {
         int index = atoi(rel + 8);
         if (index + 1 >= MODEL_FILE && index + 1 < MODEL_FILE + CHARA_COUNT * 10 && (index + 1 - MODEL_FILE) % 10 < 8) {
@@ -13328,6 +13333,78 @@ int port_mods_mkdir(const char *path) {
     return make_dir(path);
 }
 
+/* ---- a new fighter's own voice (mi-version) ----
+ * A new fighter whose folder has Voces/Serie 1/000.adx .. 099.adx (the lines of the default voice set), Voces/Serie 2/
+ * (the other set) and Voces/audios 1.unk, audios 2.unk (both sets' banks: grunts, ki charge, the moves' sounds) speaks
+ * with them, whatever is on the disc: Port_SkinVoice gives it a voice "fighter" of its own, OWN_VOICE_FIRST and up,
+ * whose file ids lie past every file of the disc, and Port_ModVoicePath answers them. The game derives the other set
+ * from the same number (+250 fighters), so own numbers come in blocks of 250 followed by a gap of 250:
+ *     skin s -> OWN_VOICE_FIRST + (s / 250) * 500 + s % 250
+ * A line or bank the folder lacks is its voice fighter's (voice=, else its template's) from the disc.
+ * The same numbering as the app's export (app_bt4/voces.py): line = pzs4us0 2 + fighter * 100 + line (Serie 1) or
+ * 25002 + ... (Serie 2); bank = pzs4us0 50002 + fighter (audios 1) or 50252 + fighter (audios 2). */
+#define OWN_VOICE_FIRST 6000
+#define OWN_VOICE_PT0_FIRST 0x10CC0 /* global id of pzs4us0 index 0 */
+#define OWN_VOICE_PT3_FIRST 0x20000 /* global id of pzs4us3 index 0 */
+#define OWN_VOICE_LINES 0x10CC2     /* VOICE_CHARA_BASE (include/sys/adx.h) */
+#define OWN_VOICE_BANKS 0x1D012     /* BTL_FILE_VOICE (include/battle/battle_work.h) */
+
+static int own_voice(const Mod *m) {
+    char path[760];
+    if (m == NULL || !m->isNew) return 0;
+    snprintf(path, sizeof(path), "%s/Voces/audios 1.unk", m->dir);
+    if (file_size(path) > 0) return 1;
+    snprintf(path, sizeof(path), "%s/Voces/Serie 1/000.adx", m->dir);
+    return file_size(path) > 0;
+}
+
+static int own_voice_chara(int skin) {
+    return OWN_VOICE_FIRST + (skin / 250) * 500 + skin % 250;
+}
+
+/* An own voice "fighter" number back to its skin and set (0 the default, 1 the other); -1 none. */
+static int own_voice_skin(int v, int *set) {
+    int r;
+    if (v < OWN_VOICE_FIRST) return -1;
+    r = (v - OWN_VOICE_FIRST) % 500;
+    *set = r >= 250;
+    return (v - OWN_VOICE_FIRST) / 500 * 250 + r % 250;
+}
+
+/* The file of a request for an own voice ("pzs4us0/<bank>" or "pzs4us3/<line>"), NULL when it is not one. */
+const char *Port_ModVoicePath(const char *rel) {
+    static char path[760];
+    int index, skin, set, fallback, id;
+    Mod *m;
+
+    if (strncmp(rel, "pzs4us0/", 8) == 0 && isdigit((unsigned char)rel[8])) {
+        index = atoi(rel + 8);
+        id = index + OWN_VOICE_PT0_FIRST;
+        if (id < OWN_VOICE_BANKS + OWN_VOICE_FIRST) return NULL;
+        ensure();
+        if ((skin = own_voice_skin(id - OWN_VOICE_BANKS, &set)) < 0 || (m = skin_mod(skin)) == NULL) return NULL;
+        snprintf(path, sizeof(path), "%s/Voces/audios %d.unk", m->dir, set + 1);
+        if (file_size(path) > 0) return path;
+        fallback = m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : target_of(m);
+        snprintf(path, sizeof(path), "%s/pzs4us0/%05d.bin", root(), (fallback < 0 ? 0 : fallback) + 50002 + set * 250);
+        return path;
+    }
+    if (strncmp(rel, "pzs4us3/", 8) == 0 && isdigit((unsigned char)rel[8])) {
+        index = atoi(rel + 8);
+        id = index + OWN_VOICE_PT3_FIRST - OWN_VOICE_LINES; /* fighter * 100 + line */
+        if (id < OWN_VOICE_FIRST * 100) return NULL;
+        ensure();
+        if ((skin = own_voice_skin(id / 100, &set)) < 0 || (m = skin_mod(skin)) == NULL) return NULL;
+        snprintf(path, sizeof(path), "%s/Voces/Serie %d/%03d.adx", m->dir, set + 1, id % 100);
+        if (file_size(path) > 0) return path;
+        fallback = m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : target_of(m);
+        snprintf(path, sizeof(path), "%s/pzs4us0/%05d.bin", root(),
+                 2 + set * 25000 + (fallback < 0 ? 0 : fallback) * 100 + id % 100);
+        return path;
+    }
+    return NULL;
+}
+
 /* The fighter a costume code plays as in a fight: whose voice and sounds it has (a new fighter's own choice, else
    the character it is). */
 int Port_SkinVoice(int chara, int code) {
@@ -13338,6 +13415,9 @@ int Port_SkinVoice(int chara, int code) {
     }
     ensure();
     m = skin_mod((code - 8) / 4);
+    if (m != NULL && own_voice(m)) { /* (mi-version) its own voice lines and banks, from its folder */
+        return own_voice_chara((code - 8) / 4);
+    }
     return m != NULL && m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : chara;
 }
 

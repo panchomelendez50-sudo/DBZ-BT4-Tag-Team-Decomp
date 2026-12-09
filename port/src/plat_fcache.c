@@ -129,7 +129,7 @@ extern const char *Port_ModRedirect(const char *rel);
 static FILE *mod_open(const char *rel) {
     const char *path = Port_ModRedirect(rel);
 
-    return path != NULL ? fopen(path, "rb") : NULL;
+    return path != NULL ? Port_BankFopen(path, "rb") : NULL; /* (mi-version: a stock file it points to may be in the bank) */
 }
 
 /* The file's size in bytes, or -1 if there is no such file. */

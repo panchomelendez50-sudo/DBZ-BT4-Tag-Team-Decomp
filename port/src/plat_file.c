@@ -39,6 +39,7 @@ int Port_FilePath(int ptid, int flid, const char *fname, char *out, int size);
 extern void *Port_LowAlloc(size_t size); /* plat_mem.c */
 extern void Port_LowFree(void *addr);
 extern const char *Port_ModRedirect(const char *rel); /* plat_mods.c */
+extern const char *Port_ModVoicePath(const char *rel); /* plat_mods.c (mi-version): a new fighter's own voice */
 
 static const char *root(void) {
     const char *r = getenv("BT3_DATA");
@@ -113,6 +114,17 @@ int Port_FilePath(int ptid, int flid, const char *fname, char *out, int size) {
         rel[n] = '\0';
     } else {
         snprintf(rel, sizeof(rel), "%s/%05d.bin", sPartDir[ptid & 7], flid);
+        {
+            /* (mi-version) the streamed lines of a new fighter's own voice, from its mod folder */
+            const char *v = Port_ModVoicePath(rel);
+            if (v != NULL) {
+                snprintf(out, (size_t)size, "%s", v);
+                fp = fopen(v, "rb");
+                if (fp == NULL) return Port_BankSize(v) >= 0; /* (a stock line: maybe in the bank) */
+                fclose(fp);
+                return 1;
+            }
+        }
     }
     {
         /* The streamed audio (a song added from outside the disc) reads through this path, so the manifest's
