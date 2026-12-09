@@ -1447,6 +1447,12 @@ void BtlMember_ApplyItems(BattleMember *m) {
     {
         extern s32 BtlZw_BalancedCostume(s32 costume);
         BattleItemSet equipped = m->items;
+        {
+            extern s32 Port_SkinOwnItems(s32 code);
+            if (m->costume >= 8 && Port_SkinOwnItems(m->costume)) {
+                memset(&equipped, 0, sizeof(equipped)); /* (a new fighter: not its template's customization) */
+            }
+        }
         s32 own[4];
         if (m->costume >= 8 && !restricted && !BtlZw_BalancedCostume(m->costume) && Port_SkinItems(m->costume, own) > 0) {
             s32 slot = 0;

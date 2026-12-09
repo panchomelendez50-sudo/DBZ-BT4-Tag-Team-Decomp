@@ -10432,13 +10432,15 @@ static int hd_reel(const char *dir) {
             const float ly = (y + 0.5f) * 64.0f / h;
             if (ly < 12.0f || ly >= 52.0f) continue;
             const float inset = reel_inset(ly);
-            const int sy = (int)((ly - 12.0f) * h / 40.0f);
+            int sy = (int)((ly - 12.0f) * h / 40.0f);
+            sy = sy < 0 ? 0 : sy >= h ? h - 1 : sy; /* (inside the picture: an HD chip of another size read past it) */
             for (int x = 0; x < w; ++x) {
                 const float lx = (x + 0.5f) * 64.0f / w;
                 const float distance = fminf(lx - inset, 64.0f - inset - lx);
                 const float coverage = fminf(1.0f, 0.5f + distance * w / 64.0f);
                 if (coverage <= 0.0f) continue;
-                const int sx = (int)((lx - 8.0f) * w / 48.0f);
+                int sx = (int)((lx - 8.0f) * w / 48.0f);
+                sx = sx < 0 ? 0 : sx >= w ? w - 1 : sx;
                 const uint8_t *p = (const uint8_t *)rgba->pixels + (size_t)sy * rgba->pitch + 4 * sx;
                 uint8_t *q = out + ((size_t)y * w + x) * 4;
                 memcpy(q, p, 3);
@@ -13441,12 +13443,28 @@ int Port_SkinVoice(int chara, int code) {
 int Port_SkinParam(int code, int field, int fallback) {
     Mod *m;
 
-    if (code < 8 || field < 0 || field > 3) {
+    if (code < 8 || field < 0 || field > 4) {
         return fallback;
     }
     ensure();
     m = skin_mod((code - 8) / 4);
-    return m != NULL && m->statsSet && !m->warrior ? m->stats[field] : fallback;
+    if (m == NULL || !m->statsSet || m->warrior) {
+        return fallback;
+    }
+    return field == 4 ? 1 : m->stats[field]; /* (4: it has its own stats: its template's balance rule is not added) */
+}
+
+/* 1: a costume code's fighter is a new fighter of its own (not a Z Warrior): it does not take its template's
+   customization (the Z-items saved for the template), only its own items= (Port_SkinItems). */
+int Port_SkinOwnItems(int code) {
+    Mod *m;
+
+    if (code < 8) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->isNew && !m->warrior;
 }
 
 /* The Z-items a costume code's fighter always has (4 ids into outAddr, 0 none); how many. */
