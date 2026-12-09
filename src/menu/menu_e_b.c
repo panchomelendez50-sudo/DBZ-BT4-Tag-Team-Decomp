@@ -2817,6 +2817,9 @@ s32 TeamSel_Run(s32 section) {
         }
         for (i = 0; i < TEAMSEL_SIDES; i++) {
             for (j = 0; j < gTeamSel->side[i]->memberCount; j++) {
+#ifdef PORT
+                { extern void Port_SetItemPlate(int plate); Port_SetItemPlate(gTeamSel->side[i]->member[j].plate); }
+#endif
                 BattleSetup_SetMember(i, j, gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color,
                                       0, cpuLevel, 100.0f, gTeamSel->side[i]->member[j].items.id);
             }

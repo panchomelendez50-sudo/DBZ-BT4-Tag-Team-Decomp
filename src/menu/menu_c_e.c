@@ -2837,6 +2837,9 @@ s32 CharSel_Run(s32 section) {
             break;
         }
         for (i = 0; i < 2; i++) {
+#ifdef PORT
+            { extern void Port_SetItemPlate(int plate); Port_SetItemPlate(gCharSel->side[i]->customPlate); }
+#endif
             BattleSetup_SetMember(i, 0, gCharSel->side[i]->picked, gCharSel->side[i]->colorPlate, 0, cpuLevel, 100.0f,
                                   gCharSel->side[i]->items.id);
         }

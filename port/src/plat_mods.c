@@ -161,6 +161,8 @@ typedef struct Mod {
     uint8_t *chipData;         /* the chip built last (5504 bytes), NULL = none */
     int voice;                 /* (a new fighter) whose voice and sounds it has, -1 its template's */
     int items[8];              /* (a new fighter) Z-items it always has in a fight (up to 8, the eighth the special) */
+    int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
+    int platesSet[3];
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
     int charaList[8];          /* every fighter it has files of (more than one: a batch of mods in one folder) */
@@ -863,6 +865,10 @@ static void read_settings(Mod *m) {
             m->tmpl = atoi(v);
         } else if (strcmp(line, "voice") == 0) {
             m->voice = atoi(v);
+        } else if (strncmp(line, "items", 5) == 0 && line[5] >= '1' && line[5] <= '3' && line[6] == '\0') {
+            int *t = m->plates[line[5] - '1'];
+            m->platesSet[line[5] - '1'] = sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
+                                                 &t[6], &t[7]) > 0;
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
                    &m->items[5], &m->items[6], &m->items[7]);
@@ -942,6 +948,12 @@ static void write_settings(const Mod *m) {
     if (m->items[0] || m->items[1] || m->items[2] || m->items[3] || m->items[4] || m->items[5] || m->items[6] || m->items[7]) {
         fprintf(fp, "items=%d,%d,%d,%d,%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3], m->items[4],
                 m->items[5], m->items[6], m->items[7]);
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->platesSet[k]) {
+            const int *t = m->plates[k];
+            fprintf(fp, "items%d=%d,%d,%d,%d,%d,%d,%d,%d\n", k + 1, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
+        }
     }
     if (m->statsSet) {
         fprintf(fp, "stats=%d,%d,%d,%d\n", m->stats[0], m->stats[1], m->stats[2], m->stats[3]);
@@ -13494,9 +13506,17 @@ int Port_SkinOwnItems(int code) {
 }
 
 /* The Z-items a costume code's fighter always has (4 ids into outAddr, 0 none); how many. */
+/* The item-set plate (1..3, 0 = none) of the fighter BattleSetup_SetMember is setting up, from the character
+   select: a new fighter then fights with its items<plate>= (or items= without one). */
+static int sItemPlate;
+void Port_SetItemPlate(int plate) {
+    sItemPlate = plate;
+}
+
 int Port_SkinItems(int code, uint32_t outAddr) {
     int32_t *out = (int32_t *)(uintptr_t)outAddr;
     Mod *m;
+    const int *src;
     int k, n = 0;
 
     for (k = 0; k < 8; k++) { /* (outAddr: 8 ids) */
@@ -13507,9 +13527,13 @@ int Port_SkinItems(int code, uint32_t outAddr) {
     }
     ensure();
     m = skin_mod((code - 8) / 4);
-    for (k = 0; m != NULL && k < 8; k++) {
-        out[k] = m->items[k];
-        n += m->items[k] != 0;
+    if (m == NULL) {
+        return 0;
+    }
+    src = sItemPlate >= 1 && sItemPlate <= 3 && m->platesSet[sItemPlate - 1] ? m->plates[sItemPlate - 1] : m->items;
+    for (k = 0; k < 8; k++) {
+        out[k] = src[k];
+        n += src[k] != 0;
     }
     return n;
 }
@@ -15559,6 +15583,7 @@ static uint64_t mods_fingerprint(int baseOnly) {
         h = mods_int(h, target_of(m));
         h = mods_int(h, m->voice);
         for (k = 0; k < 8; ++k) h = mods_int(h, m->items[k]);
+        for (k = 0; k < 24; ++k) h = mods_int(h, m->plates[k / 8][k % 8]);
         h = mods_trans(h, &m->tr);
         h = mods_fnv(h, m->trName, sizeof(m->trName));
         h = mods_fnv(h, m->fuseName, sizeof(m->fuseName));

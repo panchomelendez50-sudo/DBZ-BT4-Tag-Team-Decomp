@@ -1767,6 +1767,9 @@ void BattleSetup_SetMemberByItemIds(s32 sideNo, s32 idx, s32 chara, s32 costume,
 void BattleSetup_SetMember(s32 sideNo, s32 idx, s32 chara, s32 costume, s32 variant, s32 cpuLevel, f32 health,
                            BattleItemSet *items) {
     BtlMember_Init(Member(sideNo, idx), chara, costume, variant, cpuLevel, health, items);
+#ifdef PORT
+    { extern void Port_SetItemPlate(int plate); Port_SetItemPlate(0); } /* (set by the character selects, one fighter) */
+#endif
 }
 
 /* Sets entry idx of the opponent pool and the pool size. */
