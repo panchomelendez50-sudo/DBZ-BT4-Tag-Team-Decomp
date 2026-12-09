@@ -1160,6 +1160,8 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
         if (s->active >= 0 && s->active < FP_MEMBERS) {
             set_int(L, "chara", s->m[s->active].chara);
             set_int(L, "costume", s->m[s->active].costume);
+            { extern int Port_SkinModId(int code); int id = Port_SkinModId(s->m[s->active].costume);
+              if (id >= 0) set_int(L, "mod_id", id); } /* (a new fighter: its own number for the settings) */
             set_int(L, "hp", s->m[s->active].hp);
             set_int(L, "hp_max", s->m[s->active].hpMax);
         }
@@ -1225,6 +1227,8 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
             set_bool(L, "present", s->m[k].present);
             set_int(L, "chara", s->m[k].chara);
             set_int(L, "costume", s->m[k].costume);
+            { extern int Port_SkinModId(int code); int id = Port_SkinModId(s->m[k].costume);
+              if (id >= 0) set_int(L, "mod_id", id); }
             set_int(L, "hp", s->m[k].hp);
             set_int(L, "hp_max", s->m[k].hpMax);
             lua_rawseti(L, -2, k + 1);

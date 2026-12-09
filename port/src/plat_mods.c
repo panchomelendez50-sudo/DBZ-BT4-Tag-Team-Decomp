@@ -13454,6 +13454,30 @@ int Port_SkinParam(int code, int field, int fallback) {
     return field == 4 ? 1 : m->stats[field]; /* (4: it has its own stats: its template's balance rule is not added) */
 }
 
+/* A new fighter's own number for the Lua mods (game.fighters[n].mod_id): 1000000 + FNV-1a of its folder's name
+   (lower case) mod 1000000, the same whatever else is installed, so the configurators keep its settings apart from
+   its template's. -1 for anyone else (a Z Warrior keeps its template's, as before). */
+int Port_SkinModId(int code) {
+    Mod *m;
+    const char *b, *c;
+    uint32_t h = 2166136261u;
+
+    if (code < 8) {
+        return -1;
+    }
+    m = skin_mod((code - 8) / 4); /* (no ensure(): read from the render thread, the list is made by then) */
+    if (m == NULL || !m->isNew || m->warrior) {
+        return -1;
+    }
+    b = strrchr(m->dir, '/');
+    c = strrchr(m->dir, '\\');
+    b = c != NULL && (b == NULL || c > b) ? c : b;
+    for (b = b != NULL ? b + 1 : m->dir; *b != '\0'; b++) {
+        h = (h ^ (uint8_t)tolower((unsigned char)*b)) * 16777619u;
+    }
+    return 1000000 + (int)(h % 1000000u);
+}
+
 /* 1: a costume code's fighter is a new fighter of its own (not a Z Warrior): it does not take its template's
    customization (the Z-items saved for the template), only its own items= (Port_SkinItems). */
 int Port_SkinOwnItems(int code) {
