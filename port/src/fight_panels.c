@@ -227,10 +227,11 @@ static void tag_snapshot(void) {
             a->ki=rd(m,MEMBER_GAUGE+12);a->kiMax=rd(m,MEMBER_GAUGE+16);
             a->blast=rd(m,MEMBER_GAUGE+20);a->blastMax=rd(m,MEMBER_GAUGE+24);a->maxPower=rd(m,MEMBER_GAUGE+28);
             a->poweredUp=BtlChar_TestFlag(chr,CHR_POWERED_UP)!=0;
-            key=(a->portrait.chara<<8 | (a->portrait.costume&255))+1;
+            key=(a->portrait.chara<<16 | (a->portrait.costume&0xFFFF))+1;
             if(key!=sTagPathKey[i]){
+                extern int Port_SkinPortraitPath(int code, char *out, int size);
                 sTagPathKey[i]=key;sTagPath[i][0]=0;
-                if(a->portrait.chara>=0&&a->portrait.chara<CHARA_MAX)
+                if(a->portrait.chara>=0&&a->portrait.chara<CHARA_MAX&&!Port_SkinPortraitPath(a->portrait.costume,sTagPath[i],FP_PATH))
                     Port_FilePath(1,FACE_FILE+a->portrait.chara-1,NULL,sTagPath[i],FP_PATH);
             }
             memcpy(a->portrait.path,sTagPath[i],FP_PATH);
@@ -253,8 +254,9 @@ static int rd(uint8_t GAME_PTR p, int off) {
     return *(int GAME_PTR)(p + off);
 }
 
+extern int Port_SkinPortraitPath(int code, char *out, int size); /* plat_mods.c */
 static void portrait_path(int side, int slot, int chara, int costume) {
-    int key = (chara << 8 | (costume & 0xFF)) + 1, id;
+    int key = (chara << 16 | (costume & 0xFFFF)) + 1, id; /* (the whole costume: a new fighter's skin code) */
 
     if (sPathKey[side][slot] == key) {
         return;
@@ -262,6 +264,9 @@ static void portrait_path(int side, int slot, int chara, int costume) {
     sPathKey[side][slot] = key;
     sPath[side][slot][0] = '\0';
     if (chara < 0 || chara >= CHARA_MAX) {
+        return;
+    }
+    if (Port_SkinPortraitPath(costume, sPath[side][slot], FP_PATH)) { /* (a new fighter: its own portrait) */
         return;
     }
     id = FACE_FILE + chara; /* (a file under mods/ wins, as for the game's own reads) */

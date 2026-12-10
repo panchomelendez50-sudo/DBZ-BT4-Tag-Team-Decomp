@@ -13617,6 +13617,22 @@ int Port_SkinInfo(int code, int field, int fallback) {
     return m->info[field] - 1;
 }
 
+/* fight_panels.c: a new fighter's own large portrait (its _img.cdbt) for the HUD mods' portraits, so two new
+   fighters on the same template each show their own; 0 for anyone else (FACE_FILE + chara, as before). */
+int Port_SkinPortraitPath(int code, char *out, int size) {
+    Mod *m;
+
+    if (code < 8 || out == NULL || size <= 0) {
+        return 0;
+    }
+    m = skin_mod((code - 8) / 4); /* (no ensure(): read from the fight's thread, the list is made by then) */
+    if (m == NULL || !m->isNew || m->warrior) {
+        return 0;
+    }
+    mod_path(m, 10, out, (size_t)size);
+    return out[0] != '\0';
+}
+
 /* A new fighter's own number for the Lua mods (game.fighters[n].mod_id): 1000000 + FNV-1a of its folder's name
    (lower case) mod 1000000, the same whatever else is installed, so the configurators keep its settings apart from
    its template's. -1 for anyone else (a Z Warrior keeps its template's, as before). */
