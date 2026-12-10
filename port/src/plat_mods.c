@@ -10611,6 +10611,14 @@ int Port_ZwHdPath(uint32_t key, char *out, int max) {
             }
         }
     }
+    { /* the CUSTOM tile's picture (Port_ZwCustomChip): <data>/zw_custom/hd_N.png */
+        char dir[700];
+        snprintf(dir, sizeof(dir), "%s/zw_custom", mods_root());
+        if ((hd_key(dir, 0) >> 4) == (key >> 4)) {
+            snprintf(out, (size_t)max, "%s/hd_%u.png", dir, key & 15);
+            return file_size(out) > 0;
+        }
+    }
     return 0;
 }
 
@@ -15631,11 +15639,21 @@ int Port_ZwCustomChip(uint32_t outAddr, int max) {
     snprintf(sBrowseMod.dir, sizeof(sBrowseMod.dir), "%s/zw_custom", mods_root());
     sBrowseMod.chara = -1;
     got = Port_ModChip(-2, outAddr, max);
+    if (got >= 5504) {
+        uint8_t *o = (uint8_t *)(uintptr_t)outAddr, *e = o + 0x60 + 0x1080 + 0x60;
+
+        chip_to_reel(o);
+        /* its HD (hd_1.png, tagged by chip_photo) in the reel's shape: hd_8.png, made by the editor app */
+        if (e[csm1(253) * 4 + 3] == 0x01 && e[csm1(253) * 4] == 0x48 && e[csm1(254) * 4 + 3] == 0x02 &&
+            (e[csm1(254) * 4] & 0x0F) == HD_CHIP) {
+            char path[760];
+            snprintf(path, sizeof(path), "%s/hd_%d.png", sBrowseMod.dir, HD_REEL);
+            if (file_size(path) > 0)
+                e[csm1(254) * 4] = (uint8_t)((e[csm1(254) * 4] & 0xF0) | HD_REEL);
+        }
+    }
     free(sBrowseMod.chipData);
     sBrowseMod = keep;
-    if (got >= 5504) {
-        chip_to_reel((uint8_t *)(uintptr_t)outAddr);
-    }
     return got;
 }
 /* ------------------------------------------------------------------------------------------------- online
