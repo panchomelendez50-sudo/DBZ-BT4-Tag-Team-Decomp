@@ -409,7 +409,7 @@ void CharSel_UpdateFaceLoad(void) {
         File_CancelRequests();
 #ifdef PORT
         File_Request(gCharSel->side[gCharSel->faceSide]->state == CHARSEL_ST_GRID && PortZw_OnTile(gCharSel->faceSide) && sZwCount > 0
-                         ? Port_SkinFile(Port_SkinChara(sZwSkin[0]), PORT_SKIN_CODE(sZwSkin[0], 0), 10, 0)
+                         ? 0x71C + MCHR_CUSTOM /* custom build: the CUSTOM tile shows the game's custom silhouette */
                          : Port_SkinFile(gCharSel->side[gCharSel->faceSide]->chara, gPortSelSkin[gCharSel->faceSide], 10, 0),
 #else
         File_Request(gCharSel->side[gCharSel->faceSide]->chara + CHARSEL_FACE_FILE,
