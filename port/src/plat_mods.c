@@ -15654,6 +15654,9 @@ int Port_ZwCustomChip(uint32_t outAddr, int max) {
     memset(&sBrowseMod, 0, sizeof(sBrowseMod));
     snprintf(sBrowseMod.dir, sizeof(sBrowseMod.dir), "%s/zw_custom", mods_root());
     sBrowseMod.chara = -1;
+    /* custom build: without zw_custom/chip_photo.raw, the head of the game's custom-character silhouette (the
+       portrait the tile shows, character 0xA3), not Goku's */
+    sBrowseMod.target = 0xA3;
     got = Port_ModChip(-2, outAddr, max);
     if (got >= 5504) {
         uint8_t *o = (uint8_t *)(uintptr_t)outAddr, *e = o + 0x60 + 0x1080 + 0x60;
