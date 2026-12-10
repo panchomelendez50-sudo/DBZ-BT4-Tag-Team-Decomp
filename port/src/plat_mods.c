@@ -150,6 +150,7 @@ typedef struct Mod {
     int target;                /* -1: chara */
     int tmpl;                  /* -1: chara */
     char white[40], yellow[40];
+    char costume[4][48];       /* costume1= .. costume4=: its costumes' names in the character select ("" = the usual) */
     int chip[3];               /* x, y, size in the portrait; size 0: the usual square */
     int artSet;                /* it has a portrait made in the manager (<mod>/portrait_custom.bin) */
     int art[4];                /* where its picture sits in the frame: x, y, width and height in percent */
@@ -887,6 +888,8 @@ static void read_settings(Mod *m) {
             snprintf(m->version, sizeof(m->version), "%s", v);
         } else if (strcmp(line, "description") == 0 || strcmp(line, "about") == 0) {
             snprintf(m->about, sizeof(m->about), "%s", v);
+        } else if (strncmp(line, "costume", 7) == 0 && line[7] >= '1' && line[7] <= '4' && line[8] == '\0') {
+            snprintf(m->costume[line[7] - '1'], sizeof(m->costume[0]), "%s", v);
         } else if (strcmp(line, "white") == 0) {
             snprintf(m->white, sizeof(m->white), "%s", v);
         } else if (strcmp(line, "yellow") == 0) {
@@ -984,6 +987,11 @@ static void write_settings(const Mod *m) {
     }
     if (m->yellow[0] != '\0') {
         fprintf(fp, "yellow=%s\n", m->yellow);
+    }
+    for (k = 0; k < 4; k++) {
+        if (m->costume[k][0] != '\0') {
+            fprintf(fp, "costume%d=%s\n", k + 1, m->costume[k]);
+        }
     }
     if (m->chip[2] > 0) {
         fprintf(fp, "chip=%d,%d,%d\n", m->chip[0], m->chip[1], m->chip[2]);
@@ -15556,6 +15564,42 @@ int Port_SkinChara(int skin) {
     ensure();
     m = skin_mod(skin);
     return m != NULL ? target_of(m) : -1;
+}
+
+/* A skin's costume `number` (1..4) name from its mod.txt (costumeN=), in UTF-8 (a Latin-1 one is converted): 1 = put
+   in `out`, 0 = none (the character select keeps the usual name). */
+int Port_SkinCostumeName(int skin, int number, char *out, int max) {
+    const unsigned char *s;
+    Mod *m;
+    int n = 0, utf8 = 1, i;
+
+    ensure();
+    m = skin_mod(skin);
+    if (m == NULL || number < 1 || number > 4 || m->costume[number - 1][0] == '\0' || max < 4) {
+        return 0;
+    }
+    s = (const unsigned char *)m->costume[number - 1];
+    for (i = 0; s[i] != 0 && utf8; i++) { /* (a valid UTF-8 text: its bytes as they are) */
+        int k = s[i] < 0x80 ? 0 : (s[i] & 0xE0) == 0xC0 ? 1 : (s[i] & 0xF0) == 0xE0 ? 2 : (s[i] & 0xF8) == 0xF0 ? 3 : -1;
+        if (k < 0) {
+            utf8 = 0;
+        }
+        for (; k > 0 && utf8; k--) {
+            if ((s[++i] & 0xC0) != 0x80) {
+                utf8 = 0;
+            }
+        }
+    }
+    for (i = 0; s[i] != 0 && n < max - 3; i++) {
+        if (utf8 || s[i] < 0x80) {
+            out[n++] = (char)s[i];
+        } else {
+            out[n++] = (char)(0xC0 | (s[i] >> 6));
+            out[n++] = (char)(0x80 | (s[i] & 63));
+        }
+    }
+    out[n] = '\0';
+    return 1;
 }
 
 /* The skins a warrior skin powers up into (its transformations: warriors, by name), up to 4; their count. */

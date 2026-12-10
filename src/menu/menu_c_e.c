@@ -228,6 +228,17 @@ static void PortZw_Hover(s32 side, s32 forms) {
     CharSel_RequestFace(side);
 }
 
+/* A custom character's costume picked: its portrait is loaded again only if that costume's file is another one (the
+   same picture for every costume does not blink off and on). */
+static void PortZw_CostumeFace(s32 side, s32 plate) {
+    s32 before = Port_SkinFile(gCharSel->side[side]->chara, gPortSelSkin[side], 10, 0);
+
+    gPortSelSkin[side] = PORT_SKIN_CODE(sZwSel[side], plate);
+    if (Port_SkinFile(gCharSel->side[side]->chara, gPortSelSkin[side], 10, 0) != before) {
+        CharSel_RequestFace(side);
+    }
+}
+
 /* Whether a side's grid cursor is on the CUSTOM tile. */
 static s32 PortZw_OnTile(s32 side) {
     CharSelSide *sd = gCharSel->side[side];
@@ -1459,6 +1470,16 @@ void CharSel_Draw(void) {
                 const u16 *label = Bt4Costume_IsGohanSaiyaman(gCharSel->side[i]->chara, gCharSel->side[i]->colorPlate) ? NULL :
                     (const u16 *)((u8 *)row + (row[1 + gCharSel->side[i]->colorPlate] & ~3u));
                 Bt4Costume_AttachCaption(f, &ref, gCharSel->side[i]->chara, gCharSel->side[i]->colorPlate + 1, gCharSel->colorCount[i], label, &gCharSel->costumeBox[i]);
+#ifdef PORT
+                if (sZwSel[i] >= 0) { /* (a custom character: its costume's name from its mod.txt, if it has one) */
+                    extern int Port_SkinCostumeName(int skin, int number, char *out, int max);
+                    extern void Bt4Costume_SetCaptionName(void *storage, const char *name);
+                    char own[128];
+                    if (Port_SkinCostumeName(sZwSel[i], gCharSel->side[i]->colorPlate + 1, own, sizeof(own))) {
+                        Bt4Costume_SetCaptionName(&gCharSel->costumeBox[i], own);
+                    }
+                }
+#endif
             } else {
                 /* Native TextBox_AttachLine also clears its callback for line -1. */
                 TextBox_AttachLine(f, &ref, 0, 0, -1, &gCharSel->costumeBox[i]);
@@ -2313,9 +2334,8 @@ void CharSel_Input(s32 *running) {
                 }
                 CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_COLOR_PLATE, "fl_on_start");
 #ifdef PORT
-                if (sZwSel[CS_N] >= 0) { /* (a custom character's costume: its portrait) */
-                    gPortSelSkin[CS_N] = PORT_SKIN_CODE(sZwSel[CS_N], CS_SIDE->colorPlate);
-                    CharSel_RequestFace(CS_N);
+                if (sZwSel[CS_N] >= 0) { /* (a custom character's costume: its portrait, reloaded only if it is another) */
+                    PortZw_CostumeFace(CS_N, CS_SIDE->colorPlate);
                 }
 #endif
                 Snd_PlaySe(1, 0);
@@ -2328,8 +2348,7 @@ void CharSel_Input(s32 *running) {
                 CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_COLOR_PLATE, "fl_on_start");
 #ifdef PORT
                 if (sZwSel[CS_N] >= 0) {
-                    gPortSelSkin[CS_N] = PORT_SKIN_CODE(sZwSel[CS_N], CS_SIDE->colorPlate);
-                    CharSel_RequestFace(CS_N);
+                    PortZw_CostumeFace(CS_N, CS_SIDE->colorPlate);
                 }
 #endif
                 Snd_PlaySe(1, 0);

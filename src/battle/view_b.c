@@ -364,6 +364,19 @@ static void Bt4Costume_DrawCaption(void *arg, TextBoxClipProp *prop) {
     Gfx_AddDefaultEnv();
 }
 
+#ifdef PORT
+/* A costume caption attached for `storage` shows `name` (UTF-8) instead (a mod's own costume name). */
+void Bt4Costume_SetCaptionName(void *storage, const char *name) {
+    s32 i;
+    for (i = 0; i < 16; ++i) {
+        if (sCostumeCaptions[i].key == storage) {
+            snprintf(sCostumeCaptions[i].name, sizeof(sCostumeCaptions[i].name), "%s", name);
+            return;
+        }
+    }
+}
+#endif
+
 /* BT4 uses the left-pointing atlas arrow for both costume controls. Keep the
    right control's UV mirrored, in every selector which uses that movie. */
 void Bt4Costume_FixArrows(Flash *flash) {
