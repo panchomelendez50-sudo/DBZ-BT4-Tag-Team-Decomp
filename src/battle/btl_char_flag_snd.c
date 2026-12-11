@@ -48,6 +48,7 @@ extern s32 gPortResim;
 static s32 sWarriorVoiceTechnique[2], sWarriorVoiceCue[2];
 extern s32 TagBattle_Active(void),BtlChar_IsDead(BtlFlagChr *);
 extern s32 BattleSide_GetStartChara(s32),TagBattle_VoiceBank(s32),Voice_CharaFile(s32,s32);
+extern s32 Port_SkinVoiceOf(s32 player, s32 chara); /* plat_mods.c (mi-version) */
 extern void Port_SeBind(s32,s32),Port_SeActorFile(s32,s32),Port_ActorAdxStopAll(void);
 extern s32 Port_SeActorLoop(s32,s32);
 extern void *Port_ActorAdx(s32,s32);
@@ -332,7 +333,7 @@ void BtlCharSnd_PlayRequests(void) {
         case 6:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
 #ifdef PORT
-            if(TagBattle_Active())TagSnd_Stream(owner,1,Voice_CharaFile(chara,req->p.id),vol,pan);else
+            if(TagBattle_Active())TagSnd_Stream(owner,1,Voice_CharaFile(Port_SkinVoiceOf(owner&1,chara),req->p.id),vol,pan);else /* (mi-version) a new fighter's own voice, as Voice_PlayCharaEx */
 #endif
             Voice_PlayCharaEx(owner & 1, chara, req->p.id, vol, pan);
             break;

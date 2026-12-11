@@ -24,6 +24,9 @@ extern void BtlObj_SetColorMode(FxObj *obj, s32 bit, s32 on);
 extern void EftShotFx_Start(s32 objId, s32 kind);
 extern void EftImpact_SpawnHit(FxPosArg *arg);
 extern s32 *BtlMember_GetActive(FxChr *chr);
+#ifdef PORT
+extern s32 Port_SkinVoiceOf(s32 player, s32 chara); /* plat_mods.c (mi-version): the voice a fighter speaks with */
+#endif
 extern void BtlObj_SetEyeFrame(FxObj *obj, s32 arg);
 extern s32 BtlObj_GetMouthMode(FxObj *obj);
 extern void BtlObj_SetSubState(FxObj *obj, s32 state, s32 arg);
@@ -617,6 +620,8 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
     s32 mask;
     s32 kind;
     s32 sound;
+    s32 voiceChara;
+    s32 voiceActive;
 
     BtlCharApi_GetNodePos(obj->id, 3, &pos);
     if (BtlObjAnim_TestEvent(obj, 0x2000000)) {
@@ -666,6 +671,15 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
         sound = 0x8D4E;
     }
 #endif
+#ifdef PORT
+    /* (mi-version) a new fighter's own voice: these lines are asked for by file number, so the character goes through
+       Port_SkinVoiceOf as in Voice_PlayCharaEx (else a new fighter spoke them with its template's lines of the disc) */
+    voiceChara = Port_SkinVoiceOf(chr->player & 1, obj->chara);
+    voiceActive = Port_SkinVoiceOf(chr->player & 1, *BtlMember_GetActive(chr));
+#else
+    voiceChara = obj->chara;
+    voiceActive = *BtlMember_GetActive(chr);
+#endif
     kind = -1;
     mask = -1;
     on = -1;
@@ -688,7 +702,7 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
         }
     }
     if (kind >= 0) {
-        BtlCharSnd_RequestAt(&pos, 7, sound + obj->chara * 100 + kind, 200.0f, 1500.0f);
+        BtlCharSnd_RequestAt(&pos, 7, sound + voiceChara * 100 + kind, 200.0f, 1500.0f);
     }
     if (mask >= 0) {
         BtlObj_SetSubState(obj, 2, mask);
@@ -706,11 +720,11 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
     }
     if (on >= 0) {
         if (BtlObjAnim_TestEvent(obj, 0x8000)) {
-            BtlCharSnd_RequestAt(&pos, 7, sound + *BtlMember_GetActive(chr) * 100 + on, 200.0f, 1500.0f);
+            BtlCharSnd_RequestAt(&pos, 7, sound + voiceActive * 100 + on, 200.0f, 1500.0f);
             BtlObj_SetSubState(obj, 2, on);
         }
         if (BtlObjAnim_TestEvent(obj, 0x8000000000)) {
-            BtlCharSnd_RequestAt(&pos, 7, sound + (on + *BtlMember_GetActive(chr) * 100) + 1, 200.0f, 1500.0f);
+            BtlCharSnd_RequestAt(&pos, 7, sound + (on + voiceActive * 100) + 1, 200.0f, 1500.0f);
             BtlObj_SetSubState(obj, 2, on + 1);
         }
     }
