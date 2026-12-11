@@ -151,6 +151,8 @@ typedef struct Mod {
     int tmpl;                  /* -1: chara */
     char white[40], yellow[40];
     char costume[4][48];       /* costume1= .. costume4=: its costumes' names in the character select ("" = the usual) */
+    int selectable;            /* selectable=N: only its first N costumes in the character select (0 = all); the
+                                  rest still load (a technique's partner costume), like res(3)'s eligible count */
     int chip[3];               /* x, y, size in the portrait; size 0: the usual square */
     int artSet;                /* it has a portrait made in the manager (<mod>/portrait_custom.bin) */
     int art[4];                /* where its picture sits in the frame: x, y, width and height in percent */
@@ -888,6 +890,8 @@ static void read_settings(Mod *m) {
             snprintf(m->version, sizeof(m->version), "%s", v);
         } else if (strcmp(line, "description") == 0 || strcmp(line, "about") == 0) {
             snprintf(m->about, sizeof(m->about), "%s", v);
+        } else if (strcmp(line, "selectable") == 0) {
+            m->selectable = atoi(v);
         } else if (strncmp(line, "costume", 7) == 0 && line[7] >= '1' && line[7] <= '4' && line[8] == '\0') {
             snprintf(m->costume[line[7] - '1'], sizeof(m->costume[0]), "%s", v);
         } else if (strcmp(line, "white") == 0) {
@@ -963,6 +967,9 @@ static void write_settings(const Mod *m) {
         if (m->partner[k][0] != '\0') {
             fprintf(fp, "partner%d=@%s\n", k + 1, m->partner[k]);
         }
+    }
+    if (m->selectable > 0) {
+        fprintf(fp, "selectable=%d\n", m->selectable);
     }
     for (k = 0; k < 3; k++) {
         if (m->platesSet[k]) {
@@ -15684,6 +15691,9 @@ int Port_SkinCostumes(int skin) {
         if (path[0] == '\0') {
             break;
         }
+    }
+    if (m->selectable > 0 && m->selectable < k) { /* selectable=N: the others stay for techniques, not the menu */
+        k = m->selectable;
     }
     return k;
 }
