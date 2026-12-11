@@ -1317,7 +1317,8 @@ s32 BtlSuper_GetThrowCostume(BtlTechBChr *chr, s32 slot) {
     {
         extern int Port_SkinPartner(int code, int slot, int *chara, int *costume);
         int pc, pk;
-        if (Port_SkinPartner(costume, slot, &pc, &pk)) return pk;
+        if (Port_SkinPartner(costume, slot, &pc, &pk)) /* that mod, in the costume the table gives (0..3) */
+            return pk + (*((u8 *)tbl + 0x208 + i * 4 + (costume & 3)) & 3);
     }
 #endif
 #ifdef PORT
