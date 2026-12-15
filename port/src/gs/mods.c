@@ -1782,6 +1782,15 @@ static void push_last_game(int i) {
     }
 }
 
+/* BT4_MODS_TIME (env): the time each script mod takes per blank, said once a second in the log. */
+static int sTimeOn = -1, sTimeTicks;
+static struct { uint64_t sum, worst; int lastKb, collections; } sTime[MODS_MAX];
+static uint64_t time_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
 void Mods_Tick(void) {
     FpState fp;
     ModsGame g;
@@ -1811,11 +1820,18 @@ void Mods_Tick(void) {
     }
     PortMods_Read(&g);
     hud_begin();
+    if (sTimeOn < 0) {
+        sTimeOn = getenv("BT4_MODS_TIME") != NULL;
+    }
     for (i = 0; i < sCount; i++) {
         lua_State *L = sMod[i].L;
         extern int Port_TagBattleRenderActive(void);
+        uint64_t t0 = 0;
         if (L == NULL || sMod[i].dead || !sInfo[i].enabled) {
             continue;
+        }
+        if (sTimeOn) {
+            t0 = time_ns();
         }
         push_game(L, &fp, &g);
         luaL_unref(L, LUA_REGISTRYINDEX, sMod[i].game);
@@ -1835,6 +1851,25 @@ void Mods_Tick(void) {
             call(i, 2, 0);
         }
         lua_settop(L, 0);
+        if (sTimeOn) {
+            uint64_t took = time_ns() - t0;
+            int kb = lua_gc(L, LUA_GCCOUNT, 0);
+            sTime[i].sum += took;
+            if (took > sTime[i].worst) sTime[i].worst = took;
+            if (kb < sTime[i].lastKb) sTime[i].collections++; /* (the memory went down: Lua collected garbage) */
+            sTime[i].lastKb = kb;
+        }
+    }
+    if (sTimeOn && ++sTimeTicks == 60) { /* BT4_MODS_TIME: once a second, what each script mod cost the game's thread */
+        for (i = 0; i < sCount; i++) {
+            if (sTime[i].sum != 0) {
+                fprintf(stderr, "mods time: %s: average %.2f ms, worst %.2f ms per blank; memory %d KB, %d collections\n", sInfo[i].folder,
+                        (double)sTime[i].sum / 60e6, (double)sTime[i].worst / 1e6, sTime[i].lastKb, sTime[i].collections);
+            }
+            sTime[i].sum = sTime[i].worst = 0;
+            sTime[i].collections = 0;
+        }
+        sTimeTicks = 0;
     }
     sSplit = sSplitBuild;
     hud_publish();
