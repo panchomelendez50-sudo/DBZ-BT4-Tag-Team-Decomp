@@ -2738,7 +2738,9 @@ typedef struct BObjBindView {
 static void *sBt4CharaPack[250][5];
 #ifdef PORT
 #define BT4_SKIN_PACKS 256
-static void *sBt4SkinPack[BT4_SKIN_PACKS][2]; /* a new fighter's own 750 / 1000 (its mod folder), by skin */
+#define BT4_SKIN_KINDS 4
+/* a new fighter's own 750 / 1000 / lips of voice set 1 / of set 2 (its mod folder), by skin */
+static void *sBt4SkinPack[BT4_SKIN_PACKS][BT4_SKIN_KINDS];
 #endif
 extern s32 File_GetSize(s32 id);
 extern void *File_LoadSync(s32 id, void *buf, s32 unused);
@@ -2757,7 +2759,7 @@ void Bt4_FreeCharaPacks(void) {
         }
     }
 #ifdef PORT
-    for (c = 0; c < BT4_SKIN_PACKS; c++) for (k = 0; k < 2; k++) {
+    for (c = 0; c < BT4_SKIN_PACKS; c++) for (k = 0; k < BT4_SKIN_KINDS; k++) {
         if (sBt4SkinPack[c][k] != NULL) {
             Heap_Free(sBt4SkinPack[c][k]);
             sBt4SkinPack[c][k] = NULL;
@@ -2793,22 +2795,24 @@ static s32 Bt4_MoveDonor(BObjSlot *slot) {
 static void *Bt4_CharaPack(BObjSlot *slot, s32 kind) {
 #ifdef PORT
     /* A new fighter whose mod folder has its own parametros_750.bin (techniques, skills, cameras...) or
-       lista_1000.bin (the command list): those, not its template's. */
+       lista_1000.bin (the command list) or labios_1250.bin / labios_1500.bin (the lip tracks of its own voice, set 1 /
+       set 2): those, not its template's. */
     s32 file = slot->file[1].id;
-    if (file >= 0x100000 && file < 0x110000 && kind >= 0 && kind < 2) {
+    if (file >= 0x100000 && file < 0x110000 && kind >= 0 && kind < 3) {
         extern s32 Port_SkinCharaPackSize(s32 file, s32 kind);
         extern s32 Port_SkinCharaPackRead(s32 file, s32 kind, void *dst, s32 size);
         s32 skin = (file - 0x100000) / 16, size;
+        s32 own = kind == 2 && (gSaveData->flags & 1) ? 3 : kind; /* the lips of the voice set being played */
         if (skin < BT4_SKIN_PACKS) {
-            if (sBt4SkinPack[skin][kind] == NULL && (size = Port_SkinCharaPackSize(file, kind)) > 0) {
+            if (sBt4SkinPack[skin][own] == NULL && (size = Port_SkinCharaPackSize(file, own)) > 0) {
                 void *buf = (void *)Port_GameBigAlloc(size);
-                if (buf != NULL && Port_SkinCharaPackRead(file, kind, buf, size)) {
-                    sBt4SkinPack[skin][kind] = buf;
+                if (buf != NULL && Port_SkinCharaPackRead(file, own, buf, size)) {
+                    sBt4SkinPack[skin][own] = buf;
                 } else if (buf != NULL) {
                     Heap_Free(buf);
                 }
             }
-            if (sBt4SkinPack[skin][kind] != NULL) return sBt4SkinPack[skin][kind];
+            if (sBt4SkinPack[skin][own] != NULL) return sBt4SkinPack[skin][own];
         }
     }
 #endif

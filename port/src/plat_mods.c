@@ -153,6 +153,7 @@ typedef struct Mod {
     char costume[4][48];       /* costume1= .. costume4=: its costumes' names in the character select ("" = the usual) */
     int selectable;            /* selectable=N: only its first N costumes in the character select (0 = all); the
                                   rest still load (a technique's partner costume), like res(3)'s eligible count */
+    int hidden;                /* hidden=1: not in the character select; only what names it brings it in (partner<n>=) */
     int chip[3];               /* x, y, size in the portrait; size 0: the usual square */
     int artSet;                /* it has a portrait made in the manager (<mod>/portrait_custom.bin) */
     int art[4];                /* where its picture sits in the frame: x, y, width and height in percent */
@@ -892,6 +893,8 @@ static void read_settings(Mod *m) {
             snprintf(m->about, sizeof(m->about), "%s", v);
         } else if (strcmp(line, "selectable") == 0) {
             m->selectable = atoi(v);
+        } else if (strcmp(line, "hidden") == 0) {
+            m->hidden = atoi(v) == 1;
         } else if (strncmp(line, "costume", 7) == 0 && line[7] >= '1' && line[7] <= '4' && line[8] == '\0') {
             snprintf(m->costume[line[7] - '1'], sizeof(m->costume[0]), "%s", v);
         } else if (strcmp(line, "white") == 0) {
@@ -970,6 +973,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->selectable > 0) {
         fprintf(fp, "selectable=%d\n", m->selectable);
+    }
+    if (m->hidden) {
+        fprintf(fp, "hidden=1\n");
     }
     for (k = 0; k < 3; k++) {
         if (m->platesSet[k]) {
@@ -9087,15 +9093,17 @@ int Port_SkinFile(int chara, int code, int kind, int variant) {
 
 /* The character a model file id belongs to (the game derives it from the id). */
 /* A new fighter's own BT4 pack for the battle (bobj_a.c Bt4_CharaPack): kind 0 = <mod>/parametros_750.bin (the
-   750: techniques, skills, cameras), 1 = <mod>/lista_1000.bin (the command list). `id`: its animation file id.
-   Size 0: none (its template's is used). A 750 must have the 3 parts of the game's. */
+   750: techniques, skills, cameras), 1 = <mod>/lista_1000.bin (the command list), 2 / 3 = <mod>/labios_1250.bin /
+   labios_1500.bin (the lip tracks of its voice lines, voice set 1 / 2). `id`: its animation file id.
+   Size 0: none (its template's is used). A 750 must have the 3 parts of the game's, a lip pack its 100 tracks. */
 static int skin_pack_path(int id, int kind, char *path, size_t size) {
+    static const char *const kName[4] = {"parametros_750.bin", "lista_1000.bin", "labios_1250.bin", "labios_1500.bin"};
     Mod *m;
 
-    if (id < SKIN_FILE || kind < 0 || kind > 1) return 0;
+    if (id < SKIN_FILE || kind < 0 || kind > 3) return 0;
     m = skin_mod((id - SKIN_FILE) / 16);
     if (m == NULL || !m->isNew || m->warrior) return 0;
-    snprintf(path, size, "%s/%s", m->dir, kind == 0 ? "parametros_750.bin" : "lista_1000.bin");
+    snprintf(path, size, "%s/%s", m->dir, kName[kind]);
     return 1;
 }
 
@@ -9114,6 +9122,23 @@ int Port_SkinCharaPackSize(int id, int kind) {
         memcpy(&n, d, 4);
         memcpy(o, d + 4, 16);
         ok = n == 3 && o[0] <= o[1] && o[1] <= o[2] && o[2] <= o[3] && o[3] <= (uint32_t)len && o[2] - o[1] >= 0x3000;
+    }
+    if (ok && kind >= 2) {
+        uint32_t n, a, b, i, count;
+        memcpy(&n, d, 4);
+        ok = n == 100 && len >= 4 + 4 * 101;
+        for (i = 0; ok && i < 100; i++) {
+            memcpy(&a, d + 4 + 4 * i, 4);
+            memcpy(&b, d + 8 + 4 * i, 4);
+            ok = a <= b && b <= (uint32_t)len;
+            if (ok && a != b) { /* "LIPS", 2, keys, 0, {frame, code} x keys */
+                ok = a >= 4 + 4 * 101 && (a & 3) == 0 && b - a >= 20 && memcmp(d + a, "LIPS", 4) == 0;
+                if (ok) {
+                    memcpy(&count, d + a + 8, 4);
+                    ok = count >= 1 && count <= (b - a - 16) / 4;
+                }
+            }
+        }
     }
     free(d);
     return ok ? (int)len : 0;
@@ -15562,6 +15587,16 @@ int Port_SkinIsWarrior(int skin) {
        character select. A matching peer can select these fighters too. */
     m = skin_mod(skin);
     return m != NULL && m->warrior;
+}
+
+/* Whether skin `skin` stays out of the character select (hidden=1 in its mod.txt: a fighter made only to be a technique's
+   partner). */
+int Port_SkinHidden(int skin) {
+    Mod *m;
+
+    ensure();
+    m = skin_mod(skin);
+    return m != NULL && m->hidden;
 }
 
 /* The fighter skin `skin` counts as (its files' template), -1 none. */
