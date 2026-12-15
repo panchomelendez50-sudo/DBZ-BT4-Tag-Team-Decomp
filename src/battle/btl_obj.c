@@ -627,6 +627,26 @@ void BtlObj_Term(void) {
     for(actor=0;actor<10;++actor)if(gTagCharaWork[actor]!=NULL){Heap_Free(gTagCharaWork[actor]);gTagCharaWork[actor]=NULL;}
 }
 
+#ifdef PORT
+/* Mods: a node more than 1000 units away from the hip (node 2) is a weapon hidden by its animation: it is not drawn
+   and does not stretch the world box (the huge box made the whole fighter cull off screen). Measured from the hip
+   so that a fighter hidden whole, by moving the hip itself, keeps the original behaviour. */
+static s32 BtlObj_PortNodeFar(BtlObj *obj, BtlObjPart *part) {
+    BtlObjPart *hip = BtlObj_GetNode(obj, 2);
+    f32 dx;
+    f32 dy;
+    f32 dz;
+
+    if (obj->type != BTL_OBJ_TYPE_CHARA || hip == NULL) {
+        return 0;
+    }
+    dx = part->mtx.m[3][0] - hip->mtx.m[3][0];
+    dy = part->mtx.m[3][1] - hip->mtx.m[3][1];
+    dz = part->mtx.m[3][2] - hip->mtx.m[3][2];
+    return dx * dx + dy * dy + dz * dz > 1000.0f * 1000.0f;
+}
+#endif
+
 /* Rebuilds the object's world box from the bounds records of its model. */
 void BtlObj_UpdateBounds(BtlObj *obj, BtlObjState *state) {
     Vec4 rel;
@@ -644,7 +664,11 @@ void BtlObj_UpdateBounds(BtlObj *obj, BtlObjState *state) {
     while (1) {
         if (bound->enabled != 0) {
             part = BtlObj_GetNode(obj, bound->node);
+#ifdef PORT
+            if (BtlObj_IsNodeShown(obj, part->unk08) == 1 && !BtlObj_PortNodeFar(obj, part)) {
+#else
             if (BtlObj_IsNodeShown(obj, part->unk08) == 1) {
+#endif
                 part->active = 1;
                 Vec3_Sub(&rel, &bound->center, &bound->unk10);
                 Mtx_MulVec4(&center, &part->mtx, &rel);
