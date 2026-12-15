@@ -353,9 +353,10 @@ s32 BtlAct_QueueTransform(BtlActJChr *chr, s32 index) {
     /* BT4 0x3BF0B4: per-source-costume target costume, four bytes per slot. */
 #ifdef PORT
     if (skin >= 0) {
+        /* A mod form keeps the damaged clothes like a disc form does: only its "fresh" bit (+0xAD, mod.txt
+           trans<n> 5th field, tested below) gives whole clothes. */
         chr->form.costume = 8 + skin * 4;
         chr->form.unk28 = chr->form.costume;
-        chr->form.variant = 0;
     } else
 #endif
 #ifdef BT4_TAG_TEAM_EXPANDED
