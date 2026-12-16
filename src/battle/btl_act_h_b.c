@@ -27,6 +27,13 @@ extern void Bt4_ClearThrowRecoveryFlag(void *chr, s32 flag) __asm__("BtlChar_Cle
  * BtlChar_FrameMod(2) unless attack flag 0x8000 is set. Near the stage edge and facing outward the pair is turned
  * around. Between the animation frames drainFrom..drainTo sound 0x51 and fx bit 0x38 run (a drain).
  */
+#ifdef PORT
+extern void BtlClashPartner_Throw(BtlActHChr *chr, s32 motion); /* mi-version: clash_partner= of a new fighter */
+extern void BtlClashPartner_End(BtlActHChr *chr);
+#else
+#define BtlClashPartner_Throw(chr, motion)
+#define BtlClashPartner_End(chr)
+#endif
 s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
     s32 alt;
     f32 radius;
@@ -38,6 +45,9 @@ s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
         BtlChar_PlayVoice(chr, 7);
         BtlChar_SetHeldFlag(chr, 0xE);
         BtlActThrow_SetupDamage(chr, 0);
+        if (!alt) {
+            BtlClashPartner_Throw(chr, 3);
+        }
         if (!alt && !(BtlAtk_GetFlags(chr) & 0x8000)) {
             ChrCam_RequestCut(chr, 0, BtlChar_FrameMod(2) ? 7 : 8);
         }
@@ -94,6 +104,7 @@ s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+        BtlClashPartner_End(chr);
         BtlChar_SetFlag(chr, 0x8C);
         BtlChar_SetFlag(chr, 0x33);
         return;

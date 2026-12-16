@@ -752,9 +752,12 @@ void BtlPartner_Attach(FxChr *chr, s32 res, s32 objId) {
  * model trades the blows while the fighter plays its own 0x173 .. 0x175. The model's file is read with the battle's
  * first load and stays in memory; its object only exists during the clash. Its motions are the model's own:
  * 0 / 1 = the blows on side 1 / 2 (looped), 2 = the winning blow. Not in TAG battles (object slots).
+ * The same partner throws the opponent once a grab has connected (action 0xB7) if its model has motions 3 / 4: they
+ * follow the fighter's own 0x96 / 0x98 frame by frame (the opponent hangs on the fighter's node 52).
  */
 static s32 sClashRes[2] = {-1, -1};  /* resource slot */
 static s32 sClashFile[2] = {-1, -1}; /* the model file in it */
+static s32 sThrowMotion[2] = {-1, -1}; /* the throw motion being played, -1 = none */
 
 s32 BtlClashPartner_IsKept(s32 res) {
     return res >= 0 && (res == sClashRes[0] || res == sClashRes[1]);
@@ -790,6 +793,7 @@ void BtlClashPartner_Play(FxChr *chr, s32 anim) {
     if (n < 0 || n > 1 || sClashRes[n] < 0) {
         return;
     }
+    sThrowMotion[n] = -1;
     if (!chr->partner.active) {
         /* (the fighter may have changed since the load: member switch, transformation) */
         if (Port_SkinClashPartnerFile(BtlMember_GetActive(chr)[1] /* costume code */) != sClashFile[n]) {
@@ -827,8 +831,56 @@ s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
 
 void BtlClashPartner_End(FxChr *chr) {
     if (clashPartnerOn(chr)) {
+        sThrowMotion[chr->player] = -1;
         BtlPartner_Release(chr);
     }
+}
+
+/* Brings the partner in for a throw that has connected; a model without those motions stays away. */
+void BtlClashPartner_Throw(FxChr *chr, s32 motion) {
+    u8 *head;
+
+    BtlClashPartner_Play(chr, motion);
+    if (clashPartnerOn(chr)) {
+        /* (an empty part of the model file may point at the next one: a motion starts with 0x61) */
+        head = (u8 *)BtlObj_Get(chr->partner.objId)->anim.head;
+        if (head == NULL || *head != 0x61) {
+            BtlClashPartner_End(chr);
+            return;
+        }
+        sThrowMotion[chr->player] = motion;
+    }
+}
+
+/* During a throw: the partner's motion and frame are the fighter's. */
+static void clashPartnerFollow(FxChr *chr) {
+    FxObjAnim *own;
+    FxObjAnim *anim;
+    s32 motion;
+
+    if (!clashPartnerOn(chr) || sThrowMotion[chr->player] < 0) {
+        return;
+    }
+    switch (BtlAnim_GetId(chr)) {
+    case 0x96:
+        motion = 3;
+        break;
+    case 0x98:
+        motion = 4;
+        break;
+    default:
+        return;
+    }
+    if (motion != sThrowMotion[chr->player]) {
+        BtlClashPartner_Throw(chr, motion);
+        if (!clashPartnerOn(chr)) {
+            return;
+        }
+    }
+    own = &BtlChar_GetObj(chr)->anim;
+    anim = &BtlObj_Get(chr->partner.objId)->anim;
+    anim->frame = own->frame < anim->end ? own->frame : anim->end;
+    anim->prevFrame = own->prevFrame < anim->end ? own->prevFrame : anim->end;
 }
 #endif
 
@@ -855,6 +907,9 @@ void BtlPartner_Update(FxChr *chr) {
     FxObj *partner;
     Vec4 *pos;
 
+#ifdef PORT
+    clashPartnerFollow(chr);
+#endif
     if (p->active) {
         obj = BtlChar_GetObj(chr);
         pos = &obj->pos;
