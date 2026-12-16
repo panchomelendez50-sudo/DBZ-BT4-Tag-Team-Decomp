@@ -907,6 +907,22 @@ void ChrCam_StartCut(ChrCamChr *chr) {
     if (flags & CHRCUTDEF_MIN_SCALE) {
         scale = BtlUtil_MaxF(scale, 15.0f);
     }
+#ifdef PORT
+    /* mi-version: the rush clash (both in action 0xFA) with a partner (clash_partner= / clash_camera= in mod.txt) */
+    if (chr->cut.unk0 == 1 && chr->cut.unk4 == 6) {
+        extern s32 BtlAct_GetCurrent(ChrCamChr *chr), BtlClashPartner_CameraPercent(s32 side, s32 costume);
+        extern s32 *BtlMember_GetActive(void *chr);
+        s32 side, percent = 100;
+
+        for (side = 0; side < 2 && BtlAct_GetCurrent(chr) == 0xFA; side++) {
+            s32 own = BtlClashPartner_CameraPercent(side, BtlMember_GetActive(BtlChar_Get(side))[1]);
+            if (own != 100) {
+                percent = percent == 100 || own > percent ? own : percent;
+            }
+        }
+        scale = scale * (f32)percent / 100.0f;
+    }
+#endif
     pi = PI;
     valA = BtlUtil_WrapAngle(yaw + def->yaw * pi / 180.0f);
     valADelta = def->yawDelta * pi / 180.0f;

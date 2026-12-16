@@ -815,6 +815,16 @@ void BtlClashPartner_Step(FxChr *chr, s32 loop) {
     }
 }
 
+/* Per cent of the clash camera's distance: further back when a partner stands in front of a fighter. */
+s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
+    extern int Port_SkinClashCamera(int code), Port_SkinClashPartnerFile(int code);
+
+    if (side < 0 || side > 1 || sClashRes[side] < 0 || Port_SkinClashPartnerFile(costume) != sClashFile[side]) {
+        return 100;
+    }
+    return Port_SkinClashCamera(costume);
+}
+
 void BtlClashPartner_End(FxChr *chr) {
     if (clashPartnerOn(chr)) {
         BtlPartner_Release(chr);

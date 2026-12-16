@@ -170,6 +170,7 @@ typedef struct Mod {
     int info[3];               /* ai=, dp=, side= (1 hero, 0 villain) + 1: the character-table data, 0 = its template's */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
+    int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
     char partner[3][64];       /* partner1= .. partner3=@Mod: the fighter the technique of super slot 2..4 brings in */
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
@@ -889,6 +890,8 @@ static void read_settings(Mod *m) {
                 m->clashCostume = (atoi(c + 1) - 1) & 3;
                 *c = '\0';
             }
+        } else if (strcmp(line, "clash_camera") == 0) {
+            m->clashCamera = atoi(v);
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
                    &m->items[5], &m->items[6], &m->items[7]);
@@ -984,6 +987,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->clashPartner[0] != '\0') {
         fprintf(fp, "clash_partner=@%s,%d\n", m->clashPartner, m->clashCostume + 1);
+    }
+    if (m->clashCamera > 0) {
+        fprintf(fp, "clash_camera=%d\n", m->clashCamera);
     }
     if (m->selectable > 0) {
         fprintf(fp, "selectable=%d\n", m->selectable);
@@ -13770,6 +13776,19 @@ int Port_SkinClashPartnerFile(int code) {
         return -1;
     }
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->clashCostume, 0, 0);
+}
+
+/* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */
+int Port_SkinClashCamera(int code) {
+    const Mod *m;
+    int v;
+
+    if (Port_SkinClashPartnerFile(code) < 0) {
+        return 100;
+    }
+    m = skin_mod((code - 8) / 4);
+    v = m->clashCamera > 0 ? m->clashCamera : 135;
+    return v < 50 ? 50 : v > 300 ? 300 : v;
 }
 
 /* The item-set plate (1..3, 0 = none) of the fighter BattleSetup_SetMember is setting up, from the character
