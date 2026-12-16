@@ -168,6 +168,8 @@ typedef struct Mod {
     int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
     int platesSet[3];
     int info[3];               /* ai=, dp=, side= (1 hero, 0 villain) + 1: the character-table data, 0 = its template's */
+    char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
+    int clashCostume;          /* (0..3) */
     char partner[3][64];       /* partner1= .. partner3=@Mod: the fighter the technique of super slot 2..4 brings in */
     int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
@@ -878,6 +880,15 @@ static void read_settings(Mod *m) {
         } else if (strncmp(line, "partner", 7) == 0 && line[7] >= '1' && line[7] <= '3' && line[8] == '\0') {
             snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
             m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
+        } else if (strcmp(line, "clash_partner") == 0) {
+            char *c;
+            snprintf(m->clashPartner, sizeof(m->clashPartner), "%.63s", v[0] == '@' ? v + 1 : v);
+            c = strrchr(m->clashPartner, ',');
+            m->clashCostume = 0;
+            if (c != NULL) {
+                m->clashCostume = (atoi(c + 1) - 1) & 3;
+                *c = '\0';
+            }
         } else if (strcmp(line, "items") == 0) {
             sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
                    &m->items[5], &m->items[6], &m->items[7]);
@@ -970,6 +981,9 @@ static void write_settings(const Mod *m) {
         if (m->partner[k][0] != '\0') {
             fprintf(fp, "partner%d=@%s\n", k + 1, m->partner[k]);
         }
+    }
+    if (m->clashPartner[0] != '\0') {
+        fprintf(fp, "clash_partner=@%s,%d\n", m->clashPartner, m->clashCostume + 1);
     }
     if (m->selectable > 0) {
         fprintf(fp, "selectable=%d\n", m->selectable);
@@ -13734,6 +13748,28 @@ int Port_SkinPartner(int code, int slot, int *chara, int *costume) {
     *chara = target_of(&sMod[t]);
     *costume = 8 + sk * 4;
     return 1;
+}
+
+/* The fighter that trades the blows of a rush clash for a new fighter (clash_partner=@Mod[,costume]): the model file
+   to load, or -1 for none. */
+int Port_SkinClashPartnerFile(int code) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8) {
+        return -1;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->clashPartner[0] == '\0') {
+        return -1;
+    }
+    t = mod_by_name(m->clashPartner);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return -1;
+    }
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->clashCostume, 0, 0);
 }
 
 /* The item-set plate (1..3, 0 = none) of the fighter BattleSetup_SetMember is setting up, from the character

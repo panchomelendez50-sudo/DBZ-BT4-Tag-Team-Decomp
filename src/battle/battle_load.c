@@ -639,6 +639,10 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
             BattleSide_SetModelSlot(side,BtlObj_RequestCharaModel(side,BattleSide_GetStartChara(side),BattleSide_GetStartCostume(side),BattleSide_GetStartVariant(side)));
 #ifdef PORT
         {
+            extern void BtlClashPartner_Preload(void);
+            BtlClashPartner_Preload();
+        }
+        {
             /* PC build: the buffer is the game's own size unless a stage added from outside the disc is larger
                (port/src/plat_stages.c); a file larger than the buffer overruns it, and nothing on the way checks. */
             extern int Port_StageBufSize(void);

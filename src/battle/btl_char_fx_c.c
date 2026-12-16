@@ -746,12 +746,91 @@ void BtlPartner_Attach(FxChr *chr, s32 res, s32 objId) {
     }
 }
 
+#ifdef PORT
+/*
+ * Rush clash (actions 0xFA / 0xFC) with a partner (mi-version, clash_partner= in a new fighter's mod.txt): another
+ * model trades the blows while the fighter plays its own 0x173 .. 0x175. The model's file is read with the battle's
+ * first load and stays in memory; its object only exists during the clash. Its motions are the model's own:
+ * 0 / 1 = the blows on side 1 / 2 (looped), 2 = the winning blow. Not in TAG battles (object slots).
+ */
+static s32 sClashRes[2] = {-1, -1};  /* resource slot */
+static s32 sClashFile[2] = {-1, -1}; /* the model file in it */
+
+s32 BtlClashPartner_IsKept(s32 res) {
+    return res >= 0 && (res == sClashRes[0] || res == sClashRes[1]);
+}
+
+void BtlClashPartner_Preload(void) {
+    extern int Port_SkinClashPartnerFile(int code);
+    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), BtlRes_RequestKept(s32 model);
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        sClashRes[side] = -1;
+        sClashFile[side] = TagBattle_Active() ? -1 : Port_SkinClashPartnerFile(BattleSide_GetStartCostume(side));
+        if (sClashFile[side] >= 0) {
+            sClashRes[side] = BtlRes_RequestKept(sClashFile[side]);
+        }
+    }
+}
+
+static s32 clashPartnerOn(FxChr *chr) {
+    return chr->player >= 0 && chr->player < 2 && chr->partner.active && sClashRes[chr->player] >= 0 &&
+           chr->partner.res == sClashRes[chr->player];
+}
+
+/* Brings the partner in if it is not there yet, and starts one of its motions. */
+void BtlClashPartner_Play(FxChr *chr, s32 anim) {
+    extern int Port_SkinClashPartnerFile(int code);
+    extern s32 BtlObj_Create(s32 type, void *res, s32 active);
+    extern void *BtlRes_GetSlot(s32 number);
+    s32 n = chr->player;
+    s32 id;
+
+    if (n < 0 || n > 1 || sClashRes[n] < 0) {
+        return;
+    }
+    if (!chr->partner.active) {
+        /* (the fighter may have changed since the load: member switch, transformation) */
+        if (Port_SkinClashPartnerFile(BtlMember_GetActive(chr)[1] /* costume code */) != sClashFile[n]) {
+            return;
+        }
+        id = BtlObj_Create(2, BtlRes_GetSlot(sClashRes[n]), 1);
+        if (id < 0) {
+            return;
+        }
+        BtlPartner_Attach(chr, sClashRes[n], id);
+    }
+    if (clashPartnerOn(chr)) {
+        BtlPartner_PlayAnim(chr, 0x19E + anim);
+    }
+}
+
+void BtlClashPartner_Step(FxChr *chr, s32 loop) {
+    if (clashPartnerOn(chr) && BtlPartner_StepAnim(chr) && loop) {
+        FxObjAnim *anim = &BtlObj_Get(chr->partner.objId)->anim;
+
+        anim->frame = 0.0f;
+        anim->prevFrame = 0.0f;
+    }
+}
+
+void BtlClashPartner_End(FxChr *chr) {
+    if (clashPartnerOn(chr)) {
+        BtlPartner_Release(chr);
+    }
+}
+#endif
+
 /* Destroys the partner object and frees its resource slot. */
 void BtlPartner_Release(FxChr *chr) {
     FxPartner *p = &chr->partner;
 
     if (p->active) {
         BtlObj_Destroy(p->objId);
+#ifdef PORT
+        if (!BtlClashPartner_IsKept(p->res))
+#endif
         BtlRes_Free(p->res);
         p->res = 0;
         p->objId = 0;

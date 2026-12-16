@@ -1475,6 +1475,26 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1) {
     return slot->number;
 }
 
+#ifdef PORT
+/* A heap slot with one model in the port's own memory, beside the game's heap (a model kept for the whole battle). */
+s32 BtlRes_RequestKept(s32 model) {
+    extern unsigned Port_GameBigAlloc(int size);
+    BtlResSlot *slot = BtlRes_AllocSlot();
+    BtlResFile *file;
+
+    if (slot == NULL) {
+        return -1;
+    }
+    BtlRes_SetIds(slot, model, -1, -1);
+    file = &slot->file[0];
+    file->size = File_GetSize(file->id);
+    file->buf = (void *)Port_GameBigAlloc(file->size);
+    file->buf = File_Request3(file->id, file->buf, file->buf != NULL ? file->size : 0);
+    slot->flags |= BTL_RES_SLOT_HEAP;
+    return slot->number;
+}
+#endif
+
 /* Releases a heap slot and its files. Fixed slots are never released. */
 void BtlRes_Free(s32 number) {
     BtlResSlot *slot;
