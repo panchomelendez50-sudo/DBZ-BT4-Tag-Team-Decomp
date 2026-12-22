@@ -2456,6 +2456,29 @@ void BtlObj_SetEyeFrame(BObj *obj, u32 frame) {
 }
 
 /* Sets the mouth mode (BOBJ_MOUTH_*); arg is the lip track number or pointer for modes 2 and 14. */
+#ifdef PORT
+/* mi-version: a face that stays (BtlObj_HoldFace). The voice lines still move its mouth: set 5 closed, set 7 open. */
+static struct {
+    BObj *obj;
+    s32 track; /* the lip track being said, -1 = none (its number: the model may change under it) */
+    f32 time;
+} sFaceHold[2];
+
+static void faceHoldLip(BObj *obj, s32 mode, s32 arg) {
+    s32 i;
+
+    if (mode != BOBJ_MOUTH_LIP || arg < 0) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        if (sFaceHold[i].obj == obj) {
+            sFaceHold[i].track = arg;
+            sFaceHold[i].time = 0.0f;
+        }
+    }
+}
+#endif
+
 void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
     BObjFace *face;
     BObjMdl *mdl;
@@ -2475,6 +2498,9 @@ void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
             return;
         }
     }
+#ifdef PORT
+    faceHoldLip(obj, mode, arg);
+#endif
     if (!BtlObjFace_CanStart(face, mode)) {
         return;
     }
@@ -2562,6 +2588,53 @@ void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
         break;
     }
 }
+
+#ifdef PORT
+/* Every frame, after the animation events: keeps the face of mouth sets 5 / 7 on fighter `side` while `on`. */
+void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
+    BObjFace *face = obj->face;
+    BObjLipData *lip;
+    s32 i;
+    s32 open = 0;
+
+    if (face == NULL || !on || !BtlObjMdl_HasMouthSet(&obj->mdl, 5) || !BtlObjMdl_HasMouthSet(&obj->mdl, 7)) {
+        if (sFaceHold[side].obj != NULL && sFaceHold[side].obj == obj && face != NULL && face->mode == BOBJ_MOUTH_HOLD_5) {
+            BtlObj_SetSubState(obj, BOBJ_MOUTH_REST, 0);
+        }
+        sFaceHold[side].obj = NULL;
+        sFaceHold[side].track = -1;
+        return;
+    }
+    if (sFaceHold[side].obj != obj) {
+        sFaceHold[side].obj = obj;
+        sFaceHold[side].track = -1;
+    }
+    lip = NULL;
+    if (sFaceHold[side].track >= 0 && BtlObjMdl_HasLipTrack(&obj->mdl, sFaceHold[side].track)) {
+        lip = obj->mdl.lip[sFaceHold[side].track];
+    }
+    if (lip != NULL) {
+        for (i = 0; i < lip->count && (f32)lip->keys[i].frame <= sFaceHold[side].time; i++) {
+            open = lip->keys[i].code != 0;
+        }
+        if (lip->count == 0 || sFaceHold[side].time >= (f32)lip->keys[lip->count - 1].frame) {
+            sFaceHold[side].track = -1;
+            open = 0;
+        }
+        sFaceHold[side].time += face->step;
+        /* (open and shut while a word lasts, as the talk patterns do) */
+        if (open && ((s32)sFaceHold[side].time / 6) % 3 == 2) {
+            open = 0;
+        }
+    }
+    if (face->mode < BOBJ_MOUTH_HOLD_5 || face->mode > BOBJ_MOUTH_HOLD_8) {
+        BtlObj_SetSubState(obj, BOBJ_MOUTH_HOLD_5, 0);
+    }
+    if (face->mode == BOBJ_MOUTH_HOLD_5) { /* (an animation's own open mouth stays as it is) */
+        face->shape = open ? 7 : 5;
+    }
+}
+#endif
 
 /* Returns the mouth shape in use minus one, or -1 (no face, mouth closed, or the model lacks that set). */
 s32 BtlObj_GetSubState(BObj *obj) {

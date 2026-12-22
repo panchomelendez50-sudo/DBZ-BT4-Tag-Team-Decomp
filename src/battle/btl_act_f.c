@@ -1879,6 +1879,9 @@ extern f32 BtlSuper_GetRushSpeed(ActGChr *chr, s32 slot);
  * btl_act_g.c was) the `beqz` after BtlChar_TestFlag(chr, 5) comes out as `beqzl` with the target's
  * `lw a2,0x964(s0)` in its delay slot instead of the fall-through's `move a0,s0`.
  */
+#ifdef PORT
+extern void BtlRushPartner_Begin(ActGChr *chr, s32 cls); /* mi-version: charge_partner1..3= in a rush technique */
+#endif
 void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
     s32 *still = &chr->work[2];
     s32 *frames = &chr->work[3];
@@ -1904,6 +1907,9 @@ void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
                 chr->work[0] |= 1;
                 break;
         }
+#ifdef PORT
+        BtlRushPartner_Begin(chr, slot);
+#endif
     }
     if (phase == 1) {
         ActGPose *pose = BtlChar_GetPos(chr);
@@ -2075,6 +2081,11 @@ void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+#ifdef PORT
+        if (BtlAct_GetRequested((BtlSuperChr *)chr) != slot + 0x12B) { /* (it stays for the start of the hit sequence) */
+            ((void (*)(ActGChr *))BtlClashPartner_End)(chr);
+        }
+#endif
         BtlSuper_Leave(chr, slot);
     }
 }
@@ -2547,6 +2558,9 @@ void BtlAct_SuperRushSequenceHandler(ActGChr *chr, s32 phase) {
         BtlChar_SetFlag(chr, 0x37);
         BtlChar_SetFlag(chr, 0xCD);
         if (chr->work[0] & 1) {
+#ifdef PORT
+            ((void (*)(ActGChr *))BtlClashPartner_End)(chr);
+#endif
             BtlSuper_Leave(chr, slot);
             if (chr->thr.unk5C != 0) {
                 ActGPose *pose = BtlChar_GetPos(chr);

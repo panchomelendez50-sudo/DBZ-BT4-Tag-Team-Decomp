@@ -443,6 +443,18 @@ void BtlFxObj_HandleSubStateEvents(FxObj *obj) {
 /* Manager pass (action stage): the object events of the fighter's own model. */
 void BtlFx_UpdateObjEvents(FxChr *chr) {
     BtlFxObj_HandleSubStateEvents(BtlChar_GetObj(chr));
+#ifdef PORT
+    { /* mi-version: skill flag 0x20000000 = the angry face (mouth sets 5 and 7) stays while the skill's state lasts */
+        extern void BtlObj_HoldFace(FxObj *obj, s32 side, s32 on);
+        extern u32 BtlSkill_GetFlags(FxChr *chr, s32 slot);
+
+        if (chr->player >= 0 && chr->player < 2) {
+            BtlObj_HoldFace(BtlChar_GetObj(chr), chr->player,
+                            BtlChar_TestFlag(chr, 0x98) &&
+                                ((BtlSkill_GetFlags(chr, 0) | BtlSkill_GetFlags(chr, 1)) & 0x20000000) != 0);
+        }
+    }
+#endif
 }
 
 /* Manager pass (camera stage): every effect request and animation event of the fighter, in a fixed order. */
@@ -905,10 +917,14 @@ s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
     return Port_SkinClashCamera(costume);
 }
 
+static s32 sRushClass[2] = {0, 0}; /* the rush technique (class 2..4) whose charge partner copies the fighter, 0 = none */
+static s32 sRushMotion[2] = {-1, -1};
+
 static s32 sFireSize[2] = {1000, 1000}; /* the camera's size of the fighter while its charge partner fires, in thousandths */
 
 void BtlClashPartner_End(FxChr *chr) {
     if (chr->player >= 0 && chr->player < 2) {
+        sRushClass[chr->player] = 0;
         sFireSize[chr->player] = 1000;
     }
     if (clashPartnerOn(chr)) {
@@ -964,6 +980,57 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     }
 }
 
+/* A rush technique with a charge partner: it copies the fighter frame by frame. Its motions: 0, 1 = the charge, 2, 3 = the
+   dash, 4 = the start of the hit sequence (it goes away when this one ends), 5 = the end of a dash that missed. */
+void BtlRushPartner_Begin(FxChr *chr, s32 cls) {
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    BtlChargePartner_Play(chr, cls, 0);
+    if (clashPartnerOn(chr)) {
+        sRushClass[chr->player] = cls;
+        sRushMotion[chr->player] = 0;
+    }
+}
+
+static void rushPartnerFollow(FxChr *chr) {
+    s32 n = chr->player;
+    s32 cls = sRushClass[n];
+    s32 motion;
+    FxObjAnim *own;
+    FxObjAnim *anim;
+
+    switch (BtlAnim_GetId(chr) - (cls * 0x22 + 0xC1)) {
+    case 0: motion = 0; break;
+    case 1: motion = 1; break;
+    case 2: motion = 2; break;
+    case 3: motion = 3; break;
+    case 6: motion = 5; break;
+    case 0x17: motion = 4; break;
+    default: motion = -1; break;
+    }
+    if (motion < 0) {
+        BtlClashPartner_End(chr);
+        return;
+    }
+    if (motion != sRushMotion[n]) {
+        BtlChargePartner_Play(chr, cls, motion);
+        sFireSize[n] = 1000;
+        if (!clashPartnerOn(chr)) { /* (the model has no such motion) */
+            return;
+        }
+        sRushMotion[n] = motion;
+    }
+    own = &BtlChar_GetObj(chr)->anim;
+    anim = &BtlObj_Get(chr->partner.objId)->anim;
+    if (motion == 4 && own->frame >= anim->end) {
+        BtlClashPartner_End(chr);
+        return;
+    }
+    anim->frame = own->frame < anim->end ? own->frame : anim->end;
+    anim->prevFrame = own->prevFrame < anim->end ? own->prevFrame : anim->end;
+}
+
 /* Whether a partner of the mod.txt's is with the fighter now. */
 s32 BtlChargePartner_IsWith(FxChr *chr) {
     return clashPartnerOn(chr);
@@ -980,6 +1047,10 @@ static void clashPartnerFollow(FxChr *chr) {
     FxObjAnim *anim;
     s32 motion;
 
+    if (clashPartnerOn(chr) && sRushClass[chr->player] != 0) {
+        rushPartnerFollow(chr);
+        return;
+    }
     if (!clashPartnerOn(chr) || sThrowMotion[chr->player] < 0) {
         return;
     }

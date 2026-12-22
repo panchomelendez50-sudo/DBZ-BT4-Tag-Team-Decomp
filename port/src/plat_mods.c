@@ -896,7 +896,7 @@ static void read_settings(Mod *m) {
             c = strrchr(m->chargePartner[n], ',');
             m->chargeCostume[n] = 0;
             if (c != NULL) {
-                m->chargeCostume[n] = (atoi(c + 1) - 1) & 3;
+                m->chargeCostume[n] = atoi(c + 1) == 0 ? -1 : (atoi(c + 1) - 1) & 3; /* (0 = the fighter's own costume) */
                 *c = '\0';
             }
         } else if (strcmp(line, "clash_partner") == 0) {
@@ -13865,7 +13865,7 @@ int Port_SkinChargePartnerFile(int code, int n) {
     if (sk < 0) {
         return -1;
     }
-    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->chargeCostume[n], 0, 0);
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + (m->chargeCostume[n] < 0 ? code & 3 : m->chargeCostume[n]), 0, 0);
 }
 
 /* How many times its height the camera takes the fighter for while its charge partner fires (charge_fire_size1..3=), in
