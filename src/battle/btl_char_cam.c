@@ -15,13 +15,41 @@ extern s32 TagBattle_IsActorLoading(s32 actor);
  * ChrCam_CalcCut matches they can be one file again.
  */
 
+#ifdef PORT
+/* mi-version: the height the follow camera is placed for. The game stands further back from a taller fighter; one whose
+   technique fires with a giant partner (charge_fire_size1..3= in mod.txt) counts as that tall meanwhile. */
+static f32 sCamGrow[4]; /* by side: the times its height, less 1 */
+
+/* Once per frame: at once when it grows (the charge's own camera has just ended), little by little back. */
+void ChrCam_StepBodyHeight(ChrCamChr *chr) {
+    extern f32 BtlChargePartner_CameraSize(void *chr);
+    f32 want = BtlChargePartner_CameraSize(chr) - 1.0f;
+    f32 *grow = &sCamGrow[chr->side & 3];
+
+    if (want >= *grow) {
+        *grow = want;
+    } else {
+        *grow += (want - *grow) * 0.12f;
+        if (*grow < 0.01f) {
+            *grow = 0.0f;
+        }
+    }
+}
+
+f32 ChrCam_GetBodyHeight(ChrCamChr *chr) {
+    return BtlCharApi_GetHeight(chr->objId) * (1.0f + sCamGrow[chr->side & 3]);
+}
+#else
+#define ChrCam_GetBodyHeight(chr) BtlCharApi_GetHeight((chr)->objId)
+#endif
+
 /* Offset of the follow camera from the fighter for a distance preset; returns the pitch. */
 f32 ChrCam_GetOffset(ChrCamChr *chr, Vec4 *out, s32 mode) {
     f32 scale;
     f32 dist;
     f32 pitch;
 
-    scale = BtlCharApi_GetHeight(chr->objId);
+    scale = ChrCam_GetBodyHeight(chr);
     pitch = 0.0f;
     dist = scale * 0.5f + 1.0f;
     if (dist < 10.0f) {
@@ -59,7 +87,7 @@ f32 ChrCam_CalcRate(ChrCamChr *chr, Vec4 *eye, Vec4 *target) {
 
     Vec4_Sub(&d, target, eye);
     len = Vec3_Length(&d);
-    rate = len / BtlCharApi_GetHeight(chr->objId) * 0.2f + 0.2f;
+    rate = len / ChrCam_GetBodyHeight(chr) * 0.2f + 0.2f;
     if (1.0f < rate) {
         rate = 1.0f;
     }

@@ -905,7 +905,12 @@ s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
     return Port_SkinClashCamera(costume);
 }
 
+static s32 sFireSize[2] = {1000, 1000}; /* the camera's size of the fighter while its charge partner fires, in thousandths */
+
 void BtlClashPartner_End(FxChr *chr) {
+    if (chr->player >= 0 && chr->player < 2) {
+        sFireSize[chr->player] = 1000;
+    }
     if (clashPartnerOn(chr)) {
         sThrowMotion[chr->player] = -1;
         BtlPartner_Release(chr);
@@ -950,20 +955,18 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
             BtlClashPartner_End(chr);
         }
     }
+    if (motion == 1 && clashPartnerOn(chr)) {
+        extern int Port_SkinChargeFireSize(int code, int n);
+
+        sFireSize[chr->player] = Port_SkinChargeFireSize(BtlMember_GetActive(chr)[1], cls - 2);
+    } else {
+        sFireSize[chr->player] = 1000;
+    }
 }
 
-s32 BtlChargePartner_CutHold(FxChr *chr, s32 cls) {
-    extern int Port_SkinChargeCutHold(int code, int n);
-
-    return Port_SkinChargeCutHold(BtlMember_GetActive(chr)[1], cls - 2);
-}
-
-/* The camera cut from the shot on (charge_fire_cut1..3=), while the partner is there; 0 none: the fight's camera. */
-s32 BtlChargePartner_HasFireCut(FxChr *chr, s32 cls) {
-    extern int Port_SkinChargeFireCut(int code, int n, float *out);
-    float cut[7];
-
-    return clashPartnerOn(chr) && Port_SkinChargeFireCut(BtlMember_GetActive(chr)[1], cls - 2, cut);
+/* How many times its height the camera should take the fighter for: a giant beside it does as a giant of the game's. */
+f32 BtlChargePartner_CameraSize(FxChr *chr) {
+    return clashPartnerOn(chr) ? sFireSize[chr->player] / 1000.0f : 1.0f;
 }
 
 /* During a throw: the partner's motion and frame are the fighter's. */

@@ -157,6 +157,12 @@ void ChrCam_CalcLockOn(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     if (floorY < pos.y) {
         pos.y = floorY;
     }
+#ifdef PORT
+    {
+        extern f32 ChrCam_GetBodyHeight(ChrCamChr *chr);
+        scale = ChrCam_GetBodyHeight(chr);
+    }
+#endif
     BtlOpp_GetTargetPos(chr, &opp);
     Vec4_Sub(&toOpp, &opp, &pos);
     toOpp.y += BtlOpp_GetHalfHeightDiff(chr);
@@ -281,6 +287,12 @@ void ChrCam_CalcFree(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     body = BtlChar_GetPos(chr);
     one = 1.0f;
     scale = BtlCharApi_GetHeight(chr->objId);
+#ifdef PORT
+    {
+        extern f32 ChrCam_GetBodyHeight(ChrCamChr *chr);
+        scale = ChrCam_GetBodyHeight(chr);
+    }
+#endif
     Vec4_Copy(&pos, &body->pos);
     scale *= 0.7f;
     look.w = one;
@@ -501,6 +513,12 @@ void ChrCam_Update(ChrCamChr *chr) {
     f32 len;
     f32 rate;
 
+#ifdef PORT
+    {
+        extern void ChrCam_StepBodyHeight(ChrCamChr *chr);
+        ChrCam_StepBodyHeight(chr);
+    }
+#endif
     if (TagBattle_Active()) {
         extern s32 BtlAct_GetCurrent(ChrCamChr *chr);
         extern void BtlChar_ClearFlag(ChrCamChr *chr, s32 flag);
@@ -786,29 +804,6 @@ void ChrCam_StartCut(ChrCamChr *chr) {
         case 1:
             def = &gBtlChars->cutDefs[chr->cut.unk4];
             break;
-#ifdef PORT
-        case 2: { /* mi-version: a technique's shot with its charge partner (charge_fire_cut1..3= in mod.txt) */
-            extern int Port_SkinChargeFireCut(int code, int n, float *out);
-            extern s32 *BtlMember_GetActive(void *chr);
-            static ChrCamCutDef fire;
-            float v[7];
-
-            if (Port_SkinChargeFireCut(BtlMember_GetActive(chr)[1], chr->cut.unk4, v)) {
-                fire.nodeA = fire.nodeA2 = fire.nodeC = fire.nodeC2 = 0x11;
-                fire.yaw = v[0];
-                fire.yawDelta = v[1];
-                fire.pitch = v[2];
-                fire.pitchDelta = v[3];
-                fire.dist = v[4];
-                fire.distDelta = v[5];
-                fire.seconds = v[6];
-                fire.cutFlags = CHRCUT_F_SNAP | CHRCUT_F_HOLD;
-                fire.flags = CHRCUTDEF_A_TRACK | CHRCUTDEF_C_TRACK | CHRCUTDEF_C2_TRACK;
-                def = &fire;
-            }
-            break;
-        }
-#endif
     }
     if (def == NULL) {
         return;
@@ -980,30 +975,6 @@ void ChrCam_EndCut(ChrCamChr *chr) {
     cut->timer = 0;
     cut->flags = 0;
 }
-
-#ifdef PORT
-/* The technique is over: its shot's camera (table 2, held) goes with it. Another cut asked for since stays. */
-void ChrCam_EndFireCut(ChrCamChr *chr) {
-    extern void BtlChar_ClearFlag(ChrCamChr *, s32);
-
-    if (chr->cut.unk0 == 2) {
-        chr->cut.unk0 = 0;
-        BtlChar_ClearFlag(chr, 0xDB);
-        ChrCam_EndCut(chr);
-        BtlChar_SetFlag(chr, 0xCD); /* (no sweep from far away) */
-    }
-}
-#endif
-
-#ifdef PORT
-/* mi-version: ends the cut of the fighter's own table a technique kept into its shot (charge_cut_hold1..3=), if it is
-   still that one. */
-void ChrCam_EndOwnCut(ChrCamChr *chr, s32 index) {
-    if (chr->cut.unk0 == 0 && chr->cut.unk4 == index && (chr->cut.timer > 0 || (chr->cut.flags & CHRCUT_F_HOLD))) {
-        ChrCam_EndCut(chr);
-    }
-}
-#endif
 
 /* Whether a cut owns the camera this frame: one is running, held, or was just requested. */
 s32 ChrCam_IsCutActive(ChrCamChr *chr) {
