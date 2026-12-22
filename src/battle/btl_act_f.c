@@ -780,7 +780,11 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
-        BtlClashPartner_End(chr);
+        s32 next = BtlAct_GetRequested(chr);
+
+        if (next < 0x130 || next > 0x132) { /* (a beam clash keeps the partner: BtlAct_ClashStruggleHandler) */
+            BtlClashPartner_End(chr);
+        }
         BtlSuper_Leave(chr, cls);
     }
 }
@@ -3084,6 +3088,19 @@ s32 BtlAct_UltimateStartHandler(ActGChr *chr, s32 phase) {
 void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
     s32 slot = BtlAct_GetCurrentClass(chr);
 
+#ifdef PORT
+    { /* mi-version: the partner of charge_partner1..3= stays through the clash, in its motion 0 */
+        BtlSuperChr *own = (BtlSuperChr *)chr;
+
+        if (phase == 0) {
+            BtlChargePartner_Play(own, slot, 0);
+        } else if (phase == 1) {
+            BtlClashPartner_Step(own, 1);
+        } else if (phase == 3) {
+            BtlClashPartner_End(own);
+        }
+    }
+#endif
     if (phase == 0) {
         s32 anim = SUPER_ANIM(slot, 3);
 

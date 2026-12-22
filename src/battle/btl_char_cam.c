@@ -19,6 +19,7 @@ extern s32 TagBattle_IsActorLoading(s32 actor);
 /* mi-version: the height the follow camera is placed for. The game stands further back from a taller fighter; one whose
    technique fires with a giant partner (charge_fire_size1..3= in mod.txt) counts as that tall meanwhile. */
 static f32 sCamGrow[4]; /* by side: the times its height, less 1 */
+#define CHRCAM_GIANT_SIDE 1.22173f /* 70 degrees */
 
 /* Once per frame: at once when it grows (the charge's own camera has just ended), little by little back. */
 void ChrCam_StepBodyHeight(ChrCamChr *chr) {
@@ -26,6 +27,9 @@ void ChrCam_StepBodyHeight(ChrCamChr *chr) {
     f32 want = BtlChargePartner_CameraSize(chr) - 1.0f;
     f32 *grow = &sCamGrow[chr->side & 3];
 
+    if (want > 0.0f) { /* (never straight behind: the giant is there) */
+        chr->cam.side = chr->cam.side > 0.0f ? CHRCAM_GIANT_SIDE : -CHRCAM_GIANT_SIDE;
+    }
     if (want >= *grow) {
         *grow = want;
     } else {
@@ -34,6 +38,16 @@ void ChrCam_StepBodyHeight(ChrCamChr *chr) {
             *grow = 0.0f;
         }
     }
+}
+
+/* The game also stands further to the side of a wide fighter: the same for one with a giant. */
+f32 ChrCam_WidenSideLimit(ChrCamChr *chr, f32 limit) {
+    f32 t = sCamGrow[chr->side & 3];
+
+    if (t > 1.0f) {
+        t = 1.0f;
+    }
+    return limit < CHRCAM_GIANT_SIDE ? limit + (CHRCAM_GIANT_SIDE - limit) * t : limit;
 }
 
 f32 ChrCam_GetBodyHeight(ChrCamChr *chr) {

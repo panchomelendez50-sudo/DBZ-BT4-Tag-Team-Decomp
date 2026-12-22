@@ -618,6 +618,12 @@ f32 ChrCam_GetSideLimit(ChrCamChr *chr) {
     if (a < 0.785398163f) {
         a = 0.785398163f;
     }
+#ifdef PORT
+    {
+        extern f32 ChrCam_WidenSideLimit(ChrCamChr *chr, f32 limit);
+        a = ChrCam_WidenSideLimit(chr, a);
+    }
+#endif
     return a;
 }
 

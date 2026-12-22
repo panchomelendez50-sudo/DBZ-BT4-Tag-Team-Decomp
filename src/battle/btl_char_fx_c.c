@@ -964,6 +964,11 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     }
 }
 
+/* Whether a partner of the mod.txt's is with the fighter now. */
+s32 BtlChargePartner_IsWith(FxChr *chr) {
+    return clashPartnerOn(chr);
+}
+
 /* How many times its height the camera should take the fighter for: a giant beside it does as a giant of the game's. */
 f32 BtlChargePartner_CameraSize(FxChr *chr) {
     return clashPartnerOn(chr) ? sFireSize[chr->player] / 1000.0f : 1.0f;
