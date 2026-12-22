@@ -173,6 +173,7 @@ typedef struct Mod {
     int chargeCostume[3];
     float fireCut[3][7];       /* charge_fire_cut1..3=yaw,change,pitch,change,distance,change,seconds: the camera from the shot on */
     int fireCutSet[3];
+    int cutHold[3];            /* charge_cut_hold1..3=frames: the charge's camera stays that long into the shot's motion */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -886,6 +887,9 @@ static void read_settings(Mod *m) {
         } else if (strncmp(line, "partner", 7) == 0 && line[7] >= '1' && line[7] <= '3' && line[8] == '\0') {
             snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
             m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
+        } else if (strncmp(line, "charge_cut_hold", 15) == 0 && line[15] >= '1' && line[15] <= '3' && line[16] == '\0') {
+            int n = atoi(v);
+            m->cutHold[line[15] - '1'] = n < 0 ? 0 : n > 300 ? 300 : n;
         } else if (strncmp(line, "charge_fire_cut", 15) == 0 && line[15] >= '1' && line[15] <= '3' && line[16] == '\0') {
             float *c = m->fireCut[line[15] - '1'];
             m->fireCutSet[line[15] - '1'] = sscanf(v, "%f,%f,%f,%f,%f,%f,%f", &c[0], &c[1], &c[2], &c[3], &c[4], &c[5],
@@ -1007,6 +1011,9 @@ static void write_settings(const Mod *m) {
     for (k = 0; k < 3; k++) {
         if (m->chargePartner[k][0] != '\0') {
             fprintf(fp, "charge_partner%d=@%s,%d\n", k + 1, m->chargePartner[k], m->chargeCostume[k] + 1);
+        }
+        if (m->cutHold[k] > 0) {
+            fprintf(fp, "charge_cut_hold%d=%d\n", k + 1, m->cutHold[k]);
         }
         if (m->fireCutSet[k]) {
             const float *c = m->fireCut[k];
@@ -13885,6 +13892,18 @@ int Port_SkinChargeFireCut(int code, int n, float *out) {
     }
     memcpy(out, m->fireCut[n], sizeof(m->fireCut[n]));
     return 1;
+}
+
+/* The frames of a technique's shot that keep the charge's camera (charge_cut_hold1..3=), 0 = none, as the game does. */
+int Port_SkinChargeCutHold(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL ? m->cutHold[n] : 0;
 }
 
 /* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */

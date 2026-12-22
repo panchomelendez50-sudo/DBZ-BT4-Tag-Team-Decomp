@@ -952,6 +952,12 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     }
 }
 
+s32 BtlChargePartner_CutHold(FxChr *chr, s32 cls) {
+    extern int Port_SkinChargeCutHold(int code, int n);
+
+    return Port_SkinChargeCutHold(BtlMember_GetActive(chr)[1], cls - 2);
+}
+
 /* The camera cut from the shot on (charge_fire_cut1..3=), while the partner is there; 0 none: the fight's camera. */
 s32 BtlChargePartner_HasFireCut(FxChr *chr, s32 cls) {
     extern int Port_SkinChargeFireCut(int code, int n, float *out);

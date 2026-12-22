@@ -995,6 +995,16 @@ void ChrCam_EndFireCut(ChrCamChr *chr) {
 }
 #endif
 
+#ifdef PORT
+/* mi-version: ends the cut of the fighter's own table a technique kept into its shot (charge_cut_hold1..3=), if it is
+   still that one. */
+void ChrCam_EndOwnCut(ChrCamChr *chr, s32 index) {
+    if (chr->cut.unk0 == 0 && chr->cut.unk4 == index && (chr->cut.timer > 0 || (chr->cut.flags & CHRCUT_F_HOLD))) {
+        ChrCam_EndCut(chr);
+    }
+}
+#endif
+
 /* Whether a cut owns the camera this frame: one is running, held, or was just requested. */
 s32 ChrCam_IsCutActive(ChrCamChr *chr) {
     ChrCamCut *cut = &chr->cut;

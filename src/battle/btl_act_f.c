@@ -609,6 +609,8 @@ extern void BtlClashPartner_Step(BtlSuperChr *chr, s32 loop);
 extern void BtlClashPartner_End(BtlSuperChr *chr);
 extern s32 BtlChargePartner_HasFireCut(BtlSuperChr *chr, s32 cls);
 extern void ChrCam_EndFireCut(BtlSuperChr *chr);
+extern s32 BtlChargePartner_CutHold(BtlSuperChr *chr, s32 cls);
+extern void ChrCam_EndOwnCut(BtlSuperChr *chr, s32 index);
 #else
 #define BtlChargePartner_Play(chr, cls, motion)
 #define BtlClashPartner_Step(chr, loop)
@@ -704,12 +706,13 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
             }
             if (BtlAnim_IsNew(chr)) {
                 BtlChargePartner_Play(chr, cls, 1);
-                ChrCam_EndCut(chr);
 #ifdef PORT
                 if (BtlChargePartner_HasFireCut(chr, cls)) {
+                    ChrCam_EndCut(chr);
                     ChrCam_RequestCut(chr, 2, cls - 2);
-                }
+                } else if (BtlChargePartner_CutHold(chr, cls) <= 0)
 #endif
+                ChrCam_EndCut(chr);
                 if (flagsB & 0x2000) {
                     if (!TagBattle_Active()) {
                         BtlMember_Damage(chr, BtlMember_GetActiveGauge(chr)->health - 1, 0x5B);
@@ -723,12 +726,22 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
                 }
             }
             BtlClashPartner_Step(chr, 0);
+#ifdef PORT
+            if (BtlChargePartner_CutHold(chr, cls) > 0 && BtlAnim_GetFrame(chr) >= BtlChargePartner_CutHold(chr, cls)) {
+                ChrCam_EndOwnCut(chr, cls - 2);
+            }
+#endif
             break;
         case 0x108:
         case 0x12A:
         case 0x14C:
             BtlAnim_AdvanceLoop(chr, 0);
             BtlClashPartner_Step(chr, 0);
+#ifdef PORT
+            if (BtlChargePartner_CutHold(chr, cls) > 0) {
+                ChrCam_EndOwnCut(chr, cls - 2);
+            }
+#endif
             BtlSuper_ShakeOnEvent(chr, cls, 1);
             BtlSuper_Recoil(chr, cls, 1);
             if (++*timer > BTL_SUPER_TIMEOUT) {
@@ -790,6 +803,9 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         BtlClashPartner_End(chr);
 #ifdef PORT
         ChrCam_EndFireCut(chr);
+        if (BtlChargePartner_CutHold(chr, cls) > 0) {
+            ChrCam_EndOwnCut(chr, cls - 2);
+        }
 #endif
         BtlSuper_Leave(chr, cls);
     }
