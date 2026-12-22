@@ -439,8 +439,8 @@ s32 BtlColl_GuardBlast(BtlCollChr *chr, BtlCollHit *hit) {
     BtlChar_SetFlag(chr, 0x66);
     BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
 #ifdef PORT
-    if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon, blocked: the sound of an armed blow */
-        BtlCharSnd_RequestAt(&hit->pos, 0, 0x4D, 200.0f, 1500.0f);
+    if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon, blocked: the sound of a thrown stone */
+        BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
     } else
 #endif
     switch (BtlKiBlast_GetTypeOfHit(hit)) {
@@ -1637,8 +1637,8 @@ void BtlColl_PlayContactSound(BtlCollHit *hit) {
             break;
         }
 #ifdef PORT
-        if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon against the stage: the sound of an armed blow */
-            sound = 0x4D;
+        if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon against the stage: the sound of a thrown stone */
+            sound = 0x42;
         }
 #endif
         if (sound >= 0) {
