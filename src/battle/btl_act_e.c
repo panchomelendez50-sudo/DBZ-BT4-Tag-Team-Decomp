@@ -1337,11 +1337,21 @@ s32 BtlAct_VanishDashHandler(BtlActEChr *chr, s32 phase) {
  * (input condition 0x33) adds to clashCountB; abilities and a technique in progress add more on a
  * timer. The clash sequence raises 0xBF on the winner (animation 0x175) and 0xC0 on the loser (0x176).
  */
+#ifdef PORT
+extern void BtlClashPartner_Play(BtlActEChr *chr, s32 anim); /* mi-version: clash_partner= of a new fighter */
+extern void BtlClashPartner_Step(BtlActEChr *chr, s32 loop);
+extern void BtlClashPartner_End(BtlActEChr *chr);
+#else
+#define BtlClashPartner_Play(chr, anim)
+#define BtlClashPartner_Step(chr, loop)
+#define BtlClashPartner_End(chr)
+#endif
 void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
     s32 *bonus = &chr->work[2];
 
     if (phase == 0) {
         BtlAnim_Play(chr, chr->player == 0 ? 0x173 : 0x174, 0.15f);
+        BtlClashPartner_Play(chr, chr->player == 0 ? 0 : 1);
         chr->clashCountB = 0;
         if (BtlAct_IsTechniqueId(BtlAct_GetPrev(chr))) {
             chr->work[0] |= 1;
@@ -1364,6 +1374,7 @@ void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
             case 0x173:
             case 0x174:
                 BtlAnim_AdvanceLoop(chr, 0);
+                BtlClashPartner_Step(chr, 1);
                 BtlChar_SetFlag(chr, 0x13C);
                 BtlChar_SetFlag(chr, 0xED);
 #ifdef BT4_TAG_TEAM_EXPANDED
@@ -1413,6 +1424,7 @@ void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
                 chr->unkD48 = 30;
                 if (BtlChar_TestFlag(chr, 0xBF)) {
                     BtlAnim_Request(chr, 0x175, 0.15f);
+                    BtlClashPartner_Play(chr, 2);
                     BtlAct_CountAndMarkOpponent(chr);
                     chr->unkD48 = 0;
                     if (*bonus > 0) {
@@ -1424,9 +1436,11 @@ void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
                 }
                 if (BtlChar_TestFlag(chr, 0xC0)) {
                     BtlAnim_Request(chr, 0x176, 0.15f);
+                    BtlClashPartner_End(chr);
                 }
                 break;
             case 0x175:
+                BtlClashPartner_Step(chr, 0);
                 if (BtlAnim_Advance(chr, 0)) {
                     BtlAct_Request(chr, 0xB);
                 }
@@ -1463,6 +1477,7 @@ void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
         BtlChar_SetFlag(chr, 0x46);
     }
     if (phase == 3) {
+        BtlClashPartner_End(chr);
         chr->clashCountB = 0;
         BtlChar_ClearFlagRange(chr, 0xBF, 0xC3);
     }
@@ -1597,6 +1612,15 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
                         s32 shared=TagFusion_ClashChoice(chr->player,c->pick,c->prevPick);
                         if(shared>0)chr->unkE58=chr->actionFrame;
 #endif
+                        /* custom build: the decomp's AI has no clash C logic and almost never presses the
+                           requested button, so a CPU fighter now answers once per exchange with a chance
+                           by clash level (0: 40%, 1: 60%, 2: 80%), closer to how the ISO plays. */
+                        if (chr->unkE58==-1 && chr->injected) {
+                            extern s32 BtlChar_Rand(void);
+                            static const s32 kCpuClashC[3] = {40, 60, 80};
+                            s32 lv = c->level < 0 ? 0 : c->level > 2 ? 2 : c->level;
+                            chr->unkE58 = ((u32)BtlChar_Rand() >> 2) % 100u < (u32)kCpuClashC[lv] ? chr->actionFrame : -2;
+                        }
                         if (chr->unkE58==-1 && BtlInput_IsPressed(chr, 0x78000000)) {
                             if (BtlInput_IsPressed(chr, 0x8000000 << c->pick) &&
                                 !BtlInput_IsPressed(chr, 0x78000000 ^ (0x8000000 << c->pick))) {
@@ -1617,6 +1641,7 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
                 chr->unkD48 = 30;
                 break;
             case 0x175:
+                BtlClashPartner_Step(chr, 0);
                 if (BtlAnim_Advance(chr, 0)) {
                     BtlAct_Request(chr, 0xB);
                 }
@@ -1655,6 +1680,7 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
         }
         if (BtlChar_TestFlag(chr, 0xC7)) {
             BtlAnim_Request(chr, 0x175, 0.0f);
+            BtlClashPartner_Play(chr, 2);
             chr->unkD48 = 0;
         }
         if (BtlChar_TestFlag(chr, 0xC8)) {
@@ -1663,11 +1689,12 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
     }
     if (phase == 3) {
         if (BtlAct_GetRequested(chr) != 0xFC) {
+            BtlClashPartner_End(chr);
             chr->clashCountB = 0;
             /* A cancelled QTE must not retain its vanished/placement state. */
             BtlChar_ClearFlag(chr, 0xB);
             extern s32 BtlParam_CanFly(BtlActEChr *);
-            if (Bt4Balance_UsesOnlineRules() && BtlAnim_GetId(chr) == 0x175 &&
+            if (BtlAnim_GetId(chr) == 0x175 && /* custom build: in every mode */
                 BtlParam_CanFly(chr) && BtlAct_GetRequested(chr) == 0xB) {
                 BtlChar_GetPos(chr)->unk9C = 0.0f;
                 BtlChar_SetHeldFlag(chr, 0xE);

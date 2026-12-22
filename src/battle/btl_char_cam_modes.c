@@ -157,6 +157,12 @@ void ChrCam_CalcLockOn(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     if (floorY < pos.y) {
         pos.y = floorY;
     }
+#ifdef PORT
+    {
+        extern f32 ChrCam_GetBodyHeight(ChrCamChr *chr);
+        scale = ChrCam_GetBodyHeight(chr);
+    }
+#endif
     BtlOpp_GetTargetPos(chr, &opp);
     Vec4_Sub(&toOpp, &opp, &pos);
     toOpp.y += BtlOpp_GetHalfHeightDiff(chr);
@@ -281,6 +287,12 @@ void ChrCam_CalcFree(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     body = BtlChar_GetPos(chr);
     one = 1.0f;
     scale = BtlCharApi_GetHeight(chr->objId);
+#ifdef PORT
+    {
+        extern f32 ChrCam_GetBodyHeight(ChrCamChr *chr);
+        scale = ChrCam_GetBodyHeight(chr);
+    }
+#endif
     Vec4_Copy(&pos, &body->pos);
     scale *= 0.7f;
     look.w = one;
@@ -501,6 +513,12 @@ void ChrCam_Update(ChrCamChr *chr) {
     f32 len;
     f32 rate;
 
+#ifdef PORT
+    {
+        extern void ChrCam_StepBodyHeight(ChrCamChr *chr);
+        ChrCam_StepBodyHeight(chr);
+    }
+#endif
     if (TagBattle_Active()) {
         extern s32 BtlAct_GetCurrent(ChrCamChr *chr);
         extern void BtlChar_ClearFlag(ChrCamChr *chr, s32 flag);
@@ -600,6 +618,12 @@ f32 ChrCam_GetSideLimit(ChrCamChr *chr) {
     if (a < 0.785398163f) {
         a = 0.785398163f;
     }
+#ifdef PORT
+    {
+        extern f32 ChrCam_WidenSideLimit(ChrCamChr *chr, f32 limit);
+        a = ChrCam_WidenSideLimit(chr, a);
+    }
+#endif
     return a;
 }
 
@@ -738,6 +762,41 @@ void ChrCam_RequestCut(ChrCamChr *chr, s32 table, s32 index) {
     BtlChar_SetFlag(chr, 0xDB);
 }
 
+#ifdef PORT
+/* mi-version: table 2 = the cuts of the fighter's mod.txt (trans_cut1..4=). */
+static ChrCamCutDef sTransCut[2];
+
+static s32 transCut(ChrCamChr *chr, s32 n, ChrCamCutDef *out) {
+    extern s32 *BtlMember_GetActive(void *chr);
+    extern int Port_SkinTransCut(int code, int n, float *v);
+    float v[13];
+
+    if (chr->side < 0 || chr->side > 1 || !Port_SkinTransCut(BtlMember_GetActive(chr)[1] /* costume code */, n, v)) {
+        return 0;
+    }
+    if (out != NULL) {
+        out->nodeA = (u8)v[0];
+        out->nodeA2 = (u8)v[1];
+        out->nodeC = (u8)v[2];
+        out->nodeC2 = (u8)v[3];
+        out->yaw = v[4];
+        out->yawDelta = v[5];
+        out->pitch = v[6];
+        out->pitchDelta = v[7];
+        out->dist = v[8];
+        out->distDelta = v[9];
+        out->seconds = v[10];
+        out->cutFlags = (u16)v[11];
+        out->flags = (u16)v[12];
+    }
+    return 1;
+}
+
+s32 ChrCam_HasTransCut(void *chr, s32 n) {
+    return transCut((ChrCamChr *)chr, n, NULL);
+}
+#endif
+
 /* Starts the cut asked for with ChrCam_RequestCut from its table entry. */
 void ChrCam_StartCut(ChrCamChr *chr) {
     Vec4 vecA;
@@ -786,6 +845,13 @@ void ChrCam_StartCut(ChrCamChr *chr) {
         case 1:
             def = &gBtlChars->cutDefs[chr->cut.unk4];
             break;
+#ifdef PORT
+        case 2:
+            if (transCut(chr, chr->cut.unk4, &sTransCut[chr->side & 1])) {
+                def = &sTransCut[chr->side & 1];
+            }
+            break;
+#endif
     }
     if (def == NULL) {
         return;
@@ -907,6 +973,22 @@ void ChrCam_StartCut(ChrCamChr *chr) {
     if (flags & CHRCUTDEF_MIN_SCALE) {
         scale = BtlUtil_MaxF(scale, 15.0f);
     }
+#ifdef PORT
+    /* mi-version: the rush clash (both in action 0xFA) with a partner (clash_partner= / clash_camera= in mod.txt) */
+    if (chr->cut.unk0 == 1 && chr->cut.unk4 == 6) {
+        extern s32 BtlAct_GetCurrent(ChrCamChr *chr), BtlClashPartner_CameraPercent(s32 side, s32 costume);
+        extern s32 *BtlMember_GetActive(void *chr);
+        s32 side, percent = 100;
+
+        for (side = 0; side < 2 && BtlAct_GetCurrent(chr) == 0xFA; side++) {
+            s32 own = BtlClashPartner_CameraPercent(side, BtlMember_GetActive(BtlChar_Get(side))[1]);
+            if (own != 100) {
+                percent = percent == 100 || own > percent ? own : percent;
+            }
+        }
+        scale = scale * (f32)percent / 100.0f;
+    }
+#endif
     pi = PI;
     valA = BtlUtil_WrapAngle(yaw + def->yaw * pi / 180.0f);
     valADelta = def->yawDelta * pi / 180.0f;

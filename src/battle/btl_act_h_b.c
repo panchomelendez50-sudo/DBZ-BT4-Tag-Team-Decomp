@@ -27,6 +27,13 @@ extern void Bt4_ClearThrowRecoveryFlag(void *chr, s32 flag) __asm__("BtlChar_Cle
  * BtlChar_FrameMod(2) unless attack flag 0x8000 is set. Near the stage edge and facing outward the pair is turned
  * around. Between the animation frames drainFrom..drainTo sound 0x51 and fx bit 0x38 run (a drain).
  */
+#ifdef PORT
+extern void BtlClashPartner_Throw(BtlActHChr *chr, s32 motion); /* mi-version: clash_partner= of a new fighter */
+extern void BtlClashPartner_End(BtlActHChr *chr);
+#else
+#define BtlClashPartner_Throw(chr, motion)
+#define BtlClashPartner_End(chr)
+#endif
 s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
     s32 alt;
     f32 radius;
@@ -38,6 +45,9 @@ s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
         BtlChar_PlayVoice(chr, 7);
         BtlChar_SetHeldFlag(chr, 0xE);
         BtlActThrow_SetupDamage(chr, 0);
+        if (!alt) {
+            BtlClashPartner_Throw(chr, 3);
+        }
         if (!alt && !(BtlAtk_GetFlags(chr) & 0x8000)) {
             ChrCam_RequestCut(chr, 0, BtlChar_FrameMod(2) ? 7 : 8);
         }
@@ -94,6 +104,7 @@ s32 BtlAct_Throw(BtlActHChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+        BtlClashPartner_End(chr);
         BtlChar_SetFlag(chr, 0x8C);
         BtlChar_SetFlag(chr, 0x33);
         return;
@@ -709,6 +720,49 @@ void BtlActChange_Finish(BtlActHChr *chr) {
 }
 
 /*
+ * Custom build: the shortest time a transformation may take before it moves on to its closing animation, so that the
+ * PC's fast loading does not cut the animation and the line. Setting "transform_min", in half seconds (0: off).
+ * Not applied online, where both machines must play the same frames.
+ * The run phases are counted here: actionFrame stops at 2 once the change stops time.
+ */
+#ifdef PORT
+static s32 sTransformHeld[8]; /* per player: run frames since the transformation began */
+#endif
+
+static void BtlActChange_HoldReset(BtlActHChr *chr) {
+#ifdef PORT
+    sTransformHeld[chr->player & 7] = 0;
+#endif
+}
+
+static void BtlActChange_HoldTick(BtlActHChr *chr) {
+#ifdef PORT
+    if (sTransformHeld[chr->player & 7] < 0x10000) {
+        sTransformHeld[chr->player & 7]++;
+    }
+#endif
+}
+
+static s32 BtlActChange_HeldLongEnough(BtlActHChr *chr) {
+#ifdef PORT
+    extern int Port_Setting(const char *name, int def);
+    extern int Port_NetActive(void), Port_NetSpectating(void), TagBattle_Network(void);
+    s32 half;
+
+    if (Port_NetActive() || Port_NetSpectating() || TagBattle_Network()) {
+        return 1;
+    }
+    half = Port_Setting("transform_min", 4);
+    if (half > 12) {
+        half = 12;
+    }
+    return sTransformHeld[chr->player & 7] >= half * 15; /* 30 frames a second */
+#else
+    return 1;
+#endif
+}
+
+/*
  * 0xEC: transformation. Lead-in 0x177 (camera cut 4), loop 0x178 until the model is in memory, closing 0x179
  * (camera cut 6, voice 0x22). Pushes back with BtlActChange_PushBack during the lead-in and the loop.
  */
@@ -722,6 +776,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
 #endif
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x177, 0.0f);
         BtlAnim_PlaySub(chr, 0x178);
@@ -736,6 +791,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         waiting = 0;
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x54);
@@ -763,7 +819,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
             BtlActChange_PushBack(chr);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 Bt4_SpendTransformKi(chr, chr->form.cost);
                 BtlChange_SetReady(chr->player);
@@ -795,6 +851,17 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
                 ChrCam_AddShake(chr, 5.0f, 0.4f);
                 BtlChar_Vibrate(chr, 1.0f, 0.5f);
             }
+#ifdef PORT
+            /* mi-version: more camera cuts of the new form after cut 6 (trans_cut1..4= in its mod.txt), one after another */
+            else if (!BtlAnim_IsNew(chr) && !ChrCam_IsCutActive(chr)) {
+                extern s32 ChrCam_HasTransCut(void *chr, s32 n);
+
+                if (ChrCam_HasTransCut(chr, chr->work[2])) {
+                    ChrCam_RequestCut(chr, 2, chr->work[2]);
+                    chr->work[2]++;
+                }
+            }
+#endif
             if (BtlAnim_Advance(chr, 0)) {
                 chr->work[1] = 1;
                 BtlEvent_Raise(chr->player, 0x5A);
@@ -830,6 +897,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
     BtlActHPose *pose;
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x18F, 0.0f);
         BtlAnim_PlaySub(chr, 0x190);
@@ -847,6 +915,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         switch (BtlAnim_GetId(chr)) {
         case 0x18F:
             if (BtlAnim_Advance(chr, 0)) {
@@ -855,7 +924,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
             break;
         case 0x190:
             BtlAnim_AdvanceLoop(chr, 0);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x191, 0.0f);
                 /* Removed by BT4 at 0x1FE4CC. */
                 BtlChange_SetReady(chr->player);
@@ -900,6 +969,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
  */
 s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         BtlAnim_Play(chr, 0x1A4, 0.0f);
         BtlChar_GetPos(chr)->unk98 = 0.0f;
         BtlChar_GetPos(chr)->unk9C = 0.0f;
@@ -911,6 +981,7 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x54);
             BtlChar_SetFxBit(chr, 0);
@@ -920,7 +991,7 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
         switch (BtlAnim_GetId(chr)) {
         case 0x1A4:
             if (BtlAnim_Advance(chr, 0)) {
-                if (BtlChange_IsLoadedFor(chr->player)) {
+                if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                     BtlAnim_Request(chr, 0x179, 0.0f);
                     Bt4_SpendTransformKi(chr, chr->form.cost);
                     BtlChange_SetReady(chr->player);
@@ -1092,6 +1163,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
     s32 waiting;
 
     if (phase == 0) {
+        BtlActChange_HoldReset(chr);
         pose = BtlChar_GetPos(chr);
         BtlAnim_Play(chr, 0x177, 0.0f);
         BtlAnim_PlaySub(chr, 0x178);
@@ -1106,6 +1178,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         BtlEvent_Raise(chr->player, 0x20);
     }
     if (phase == 1) {
+        BtlActChange_HoldTick(chr);
         waiting = 0;
         if (chr->actionFrame == 1) {
             BtlChar_PlayVoice(chr, 0xE);
@@ -1132,7 +1205,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         case 0x178:
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(chr->player) && BtlActChange_HeldLongEnough(chr)) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 Bt4_SpendTransformKi(chr, chr->form.cost);
                 BtlChange_SetReady(chr->player);
@@ -2895,7 +2968,7 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
         }
     }
 #ifdef BT4_TAG_TEAM_EXPANDED
-    if ((mask & 0x100000) && !BtlDecide_AllowsSmashVanish(chr))
+    if ((mask & 0x100000) && TagBattle_Active() && !BtlDecide_AllowsSmashVanish(chr))
         mask &= ~0x100000;
 #endif
     if (mask & 0x100000) {
@@ -2905,12 +2978,15 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
             return ret;
         }
 #ifdef BT4_TAG_TEAM_EXPANDED
-        if (BtlDecide_SmashVanish(chr))
-            return 1;
-        if (chr->unkD70 >= chr->unkD74 &&
-            (BtlParam_GetFlags3(chr) & 0x1000) && !BtlChar_TestMemberUnk70(chr))
-            return BtlAct_QueueComboFinish(chr);
-#else
+        /* (mi-version) The directed version is Tag Team's; without the game's own below a duel had no pursuit at all. */
+        if (TagBattle_Active()) {
+            if (BtlDecide_SmashVanish(chr))
+                return 1;
+            if (chr->unkD70 >= chr->unkD74 &&
+                (BtlParam_GetFlags3(chr) & 0x1000) && !BtlChar_TestMemberUnk70(chr))
+                return BtlAct_QueueComboFinish(chr);
+        } else
+#endif
         if (chr->unkD70 < chr->unkD74) {
             if (BtlParam_GetFlags2(chr) & 0x2000) {
                 BtlColl_AddActionBit(chr, 0x5C);
@@ -2937,7 +3013,6 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
                 return ret;
             }
         }
-#endif
     }
     if ((mask & 0x400) && TEST(0x5F)) {
         BtlAct_SetQueue(chr, 0, 0x67);

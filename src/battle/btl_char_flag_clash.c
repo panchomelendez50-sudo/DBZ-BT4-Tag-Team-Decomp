@@ -325,6 +325,19 @@ f32 BtlClash_CalcBias(s32 lead) {
     return BtlUtil_ClampF(x / (__builtin_fabsf(x) + 1.0f), -0.8f, 0.8f);
 }
 
+/* Clash A camera behind the fighter that is losing; a giant partner stands right there, so the middle cut goes on. */
+static void BtlClash_SetLoserCut(s32 player, BtlClashA *c) {
+#ifdef PORT
+    extern s32 BtlChargePartner_IsWith(void *chr);
+
+    if (BtlChargePartner_IsWith(BtlChar_Get(BtlClash_BeamActor(player)))) {
+        BtlClash_SetMidCut(&c->mid, c->bias);
+        return;
+    }
+#endif
+    BtlClash_SetOrbitCut(player, 1);
+}
+
 /* Clash A, one frame. Returns the next state (0 when it is over). */
 s32 BtlClash_UpdateA(s32 state) {
     Vec4 a;
@@ -362,9 +375,9 @@ s32 BtlClash_UpdateA(s32 state) {
                 c->lead--;
             }
             if (c->bias < -0.64f) {
-                BtlClash_SetOrbitCut(0, 1);
+                BtlClash_SetLoserCut(0, c);
             } else if (0.64f < c->bias) {
-                BtlClash_SetOrbitCut(1, 1);
+                BtlClash_SetLoserCut(1, c);
             } else {
                 BtlClash_SetMidCut(&c->mid, c->bias);
             }
@@ -594,7 +607,7 @@ static s32 BtlClash_UpdatePairC(s32 state,BtlClashC *c,BtlFlagChr *chr0,BtlFlagC
             if (!*(s32 *)((u8 *)chr0 + 0x1278) && !*(s32 *)((u8 *)chr1 + 0x1278)) {
                 if (chr0->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr0);
                 if (chr1->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr1);
-            } else if (!*(s32 *)((u8 *)chr0 + 0x1278)) {
+            } else if (!*(s32 *)((u8 *)chr0 + 0x1278)) { if (chr0->unkE58 >= 0 && chr1->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr1); /* custom build: as SLUS 0x26BCC0, a CPU that also answers scores even when the player answered */
                 if (chr0->unkE58 >= 0) BtlAct_CountAndMarkOpponent(chr0);
                 else if (*(s32 *)((u8 *)chr1 + 0x1278) || chr1->unkE58 >= 0)
                     BtlAct_CountAndMarkOpponent(chr1);

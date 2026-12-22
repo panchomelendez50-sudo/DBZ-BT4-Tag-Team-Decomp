@@ -1896,6 +1896,13 @@ extern s32 EftAnimPart_SetDelay(void *obj, f32 v);
 extern s32 EftAnimPart_SetHold(void *obj, f32 v);
 extern s32 EftAnimPart_SetFade(void *obj, f32 v);
 
+#ifdef PORT
+/* (mi-version) A type 14 part with the bytes 'W' 'P' at +0x38 draws the picture around it in while it lasts, until its
+   stop: +0x3A is the reach, in tenths of the part's size, and +0x3B the strength, per cent. */
+extern void ScrWarp_Hold(s32 key, s32 view, Vec4 *pos, f32 radius, f32 strength);
+#define EFT_PART_WARPS(part) ((part)->unk37[1] == 'W' && (part)->unk37[2] == 'P')
+#endif
+
 /* Type 14. */
 /* Matching note: the resource pointer is built in two statements (`res = base; res += index * size;`), as in
    EftEmit_SpawnType16. Written as one expression the sum and the product exchange v1 / a2 (16 instructions). */
@@ -1949,6 +1956,12 @@ void EftEmit_SpawnType14(EftSet *set, EftSetHandles *handles, s32 flags, s32 typ
         if (flags & EFT_CMD_DIR) {
             EftAnimPart_SetDir(H(n), dir);
         }
+#ifdef PORT
+        if (EFT_PART_WARPS(part) && (flags & (EFT_CMD_SCALE | EFT_CMD_STOP | EFT_CMD_KILL)) == EFT_CMD_SCALE) {
+            /* (a part told to stop gets no more sizes: the warp fades out with it) */
+            ScrWarp_Hold((s32)H(n), chr, &p, size * part->unk37[3] * 0.1f, part->unk37[4] * 0.01f);
+        }
+#endif
         if (flags & EFT_CMD_KILL) {
             EftAnimPart_Kill(H(n));
             H(n) = NULL;

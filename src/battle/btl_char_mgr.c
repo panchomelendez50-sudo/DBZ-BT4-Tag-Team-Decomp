@@ -436,12 +436,11 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
         {
         s32 oldChara = BtlMember_GetActive(chr)->chara;
         s32 oldHealth = BtlMember_GetActive(chr)->gauge.health;
-        s32 oldKi = BtlMember_GetActive(chr)->gauge.ki;
 #ifdef BT4_TAG_TEAM_EXPANDED
         extern s32 BtlMember_NativeMaximum(BtlMgrChr *,s32);
         s32 oldMaximum = BtlMember_GetActive(chr)->gauge.healthMax;
 #endif
-        const s32 onlineBalance = Bt4Balance_UsesOnlineRules();
+        (void)oldChara; (void)oldHealth;
         m = BtlMember_GetActive(chr);
 #ifdef BT4_TAG_TEAM_EXPANDED
         if (Bt4_ExtraFormsAllowed() && m->chara == chr->newChara && m->costume != chr->newCostume &&
@@ -467,16 +466,8 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
                 g->healthMax = fusedMaximum;
                 if (oldMaximum > 0) base = ((s64)oldHealth * fusedMaximum + oldMaximum/2) / oldMaximum;
             }
-            if (oldChara != m->chara && (oldChara == 43 || oldChara == 67 || m->chara == 43 || m->chara == 67)) {
-                base = oldHealth;
-                nativeDelta = (m->chara == 43 || m->chara == 67) ? 10000 : -10000;
-            }
             if (flags & 1) nativeDelta += 5000;
             if (flags & 2) nativeDelta += 10000;
-            if (onlineBalance && ((oldChara == 166 && m->chara == 136) || (oldChara == 197 && m->chara == 147))) {
-                base = oldHealth;
-                nativeDelta = 10000;
-            }
             nativeDelta += healthBoost;
             healthBoost = 0;
             /* A transformation's native HP adjustment is independent of HP Editing. */
@@ -485,21 +476,11 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
 #endif
         if (!healthRule) {
             g->health = (f32)g->healthMax * ratio + 0.5f;
-            if (oldChara != m->chara && (oldChara == 43 || oldChara == 67 || m->chara == 43 || m->chara == 67)) {
-                g->health = oldHealth + ((m->chara == 43 || m->chara == 67) ? 10000 : -10000);
-            }
             if (BtlParam_GetUnkAD(chr) & 1) g->health += 5000;
             if (BtlParam_GetUnkAD(chr) & 2) g->health += 10000;
-            if (onlineBalance && ((oldChara == 166 && m->chara == 136) || (oldChara == 197 && m->chara == 147))) {
-                g->health = oldHealth + 10000;
-            }
         }
-        if ((BtlParam_GetUnkAD(chr) & 4) || (onlineBalance && oldChara == 197 && m->chara == 147)) {
+        if (BtlParam_GetUnkAD(chr) & 4) {
             g->ki = g->kiMax;
-        } else if ((m->chara == 70 && (oldChara == 94 || (onlineBalance && oldChara >= 91 && oldChara <= 95))) ||
-                   (oldChara == 126 && m->chara == 127) || (oldChara == 199 && m->chara == 200) ||
-                   (!onlineBalance && oldChara == 197 && m->chara == 147)) {
-            g->ki = BtlUtil_Clamp(oldKi, 0, g->kiMax);
         }
 #ifdef BT4_TAG_TEAM_EXPANDED
         g->healthMax += healthBoost;
@@ -1247,7 +1228,8 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
     }
 #ifdef BT4_TAG_TEAM_EXPANDED
     /* Raise the native limit before the mutually exclusive Potara bonuses. */
-    chr->unkD74 = chr->unkD74 < 2 ? 3 : chr->unkD74 + 1;
+    if (TagBattle_Active()) /* (mi-version) a duel keeps the game's own: 1, more in Max Power */
+        chr->unkD74 = chr->unkD74 < 2 ? 3 : chr->unkD74 + 1;
 #endif
     if (BtlMember_HasAbility(chr, 3)) {
         chr->unkD74 += 2;

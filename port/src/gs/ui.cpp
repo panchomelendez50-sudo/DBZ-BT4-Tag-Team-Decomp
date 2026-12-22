@@ -246,10 +246,16 @@ static void f1_language_set(int language) {
     Port_SettingsWrite();
 }
 
+extern "C" int TexPack_ExtraCount(void); // gs_texpack.c
+extern "C" int TexPack_ExtraFolder(void); extern "C" int GsDraw_TexPack3D(void); extern "C" void GsDraw_SetTexPack3D(int on); // gs_draw.c (custom build)
+
 static const char *f1_text(const char *english) {
     struct Row { const char *en, *es, *pt; };
     static const Row rows[] = {
 #include "mods_locale.inc"
+        {"Extra textures (restart required)", "Texturas extra (requiere reiniciar)", "Texturas extras (requer reinicialização)"},
+        {"Replacement textures from the folder \"textures_extra\" next to the game; they come before the texture pack's.\nThe texture pack setting must be on to see them.", "Texturas de la carpeta \"textures_extra\" junto al juego; tienen prioridad sobre las del paquete.\nEl paquete de texturas debe estar activado para verlas.", "Texturas da pasta \"textures_extra\" ao lado do jogo; têm prioridade sobre as do pacote.\nO pacote de texturas precisa estar ativado para vê-las."},
+        {"Loaded now: %d", "Cargadas ahora: %d", "Carregadas agora: %d"}, {"Also on fighters and stages", "También en personajes y escenarios", "Também em personagens e cenários"}, {"Off: the texture pack is used only for menus, HUD, text and effects; fighters, stages and their shadows keep the original textures (lighter in fights).", "Desactivado: el paquete de texturas solo se usa en menús, HUD, textos y efectos; personajes, escenarios y sus sombras usan las texturas originales (más liviano en combate).", "Desativado: o pacote de texturas só é usado em menus, HUD, textos e efeitos; personagens, cenários e suas sombras usam as texturas originais (mais leve nas lutas)."},
         {"Adaptive Duel CPU", "CPU adaptativa de Duelo", "CPU adaptativa de Duelo"},
         {"Practice without saving", "Practicar sin guardar", "Praticar sem salvar"},
         {"Forget this matchup", "Olvidar este enfrentamiento", "Esquecer este confronto"},
@@ -412,6 +418,11 @@ static const char *f1_text(const char *english) {
         {"Show frame rate, and the connection in an online match", "Mostrar FPS y conexión durante una partida en línea", "Mostrar FPS e conexão durante uma partida online"},
         {"Texture pack (none found)", "Paquete de texturas (no se encontró ninguno)", "Pacote de texturas (nenhum encontrado)"},
         {"Weather amount", "Intensidad del clima", "Intensidade do clima"},
+        {"My version", "Mi versión", "Minha versão"},
+        {"Darker stage in Max Power", "Escenario oscuro en Max Power", "Cenário escuro no Max Power"},
+        {"How much the stage darkens while a fighter is in Max Power. 0: off.", "Cuánto se oscurece el escenario mientras un luchador está en Max Power. 0: apagado.", "Quanto o cenário escurece enquanto um lutador está em Max Power. 0: desligado."},
+        {"Minimum transformation time", "Duración mínima de transformación", "Duração mínima da transformação"},
+        {"A transformation lasts at least this long, so that its animation and line are not cut. 0: off.\nNot used online.", "Una transformación dura al menos este tiempo, para que no se corten su animación ni su diálogo. 0: apagado.\nNo se usa online.", "Uma transformação dura pelo menos esse tempo, para não cortar a animação nem a fala. 0: desligado.\nNão é usado online."},
         {"Full", "Completo", "Completo"},
         {"Light", "Suave", "Leve"},
         {"Glow strength", "Intensidad del resplandor", "Intensidade do brilho"},
@@ -2256,13 +2267,24 @@ static void video_tab(PortVideo &v) {
         bool on = v.texPack != 0;
         snprintf(label, sizeof(label), f1_text("%s (%d textures)"), f1_text("Texture pack"), v.texPackCount);
         if (ImGui::Checkbox(label, &on)) { v.texPack = on; }
-        ImGui::SetItemTooltip(f1_text("Replacement textures from the folder \"textures\" next to the game."));
+        ImGui::SetItemTooltip(f1_text("Replacement textures from the folder \"textures\" next to the game.")); { bool on3d = GsDraw_TexPack3D() != 0; ImGui::Indent(); if (ImGui::Checkbox(f1_text("Also on fighters and stages"), &on3d)) { GsDraw_SetTexPack3D(on3d); Port_SettingSave("texture_pack_3d", on3d); Port_SettingsWrite(); } ImGui::SetItemTooltip("%s", f1_text("Off: the texture pack is used only for menus, HUD, text and effects; fighters, stages and their shadows keep the original textures (lighter in fights).")); ImGui::Unindent(); } /* custom build */
     } else {
         ImGui::BeginDisabled();
         bool off = false;
         ImGui::Checkbox(f1_text("Texture pack (none found)"), &off);
         ImGui::EndDisabled();
         ImGui::SetItemTooltip(f1_text("Put a ZIP pack or PNG/DDS files (PCSX2 naming) into the \"textures\" folder next to the game."));
+    }
+    if (TexPack_ExtraFolder()) {
+        bool on = Port_Setting("textures_extra", 1) != 0;
+        if (ImGui::Checkbox(f1_text("Extra textures (restart required)"), &on)) {
+            Port_SettingSave("textures_extra", on);
+            Port_SettingsWrite();
+        }
+        ImGui::SetItemTooltip("%s", f1_text("Replacement textures from the folder \"textures_extra\" next to the game; they come before the texture pack's.\n"
+                                            "The texture pack setting must be on to see them."));
+        ImGui::SameLine();
+        ImGui::TextDisabled(f1_text("Loaded now: %d"), TexPack_ExtraCount());
     }
 }
 
@@ -2304,6 +2326,21 @@ static void effects_tab(PortVideo &v) {
     if (ImGui::Checkbox(f1_text("Sharp stage blur"), &sharp)) { v.sharpBlur = sharp; }
     ImGui::SetItemTooltip(f1_text("On: the stage's blur keeps the detail of the internal resolution (crisper, as other\n"
                            "emulators show it upscaled). Off: as soft as the PlayStation 2 draws it. No difference at 1x."));
+
+    ImGui::SeparatorText(f1_text("My version"));
+    int dark = Port_Setting("mp_dark", 50);
+    if (ImGui::SliderInt(f1_text("Darker stage in Max Power"), &dark, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        Port_SettingSave("mp_dark", dark);
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) { Port_SettingsWrite(); }
+    ImGui::SetItemTooltip("%s", f1_text("How much the stage darkens while a fighter is in Max Power. 0: off."));
+    int half = Port_Setting("transform_min", 4);
+    float seconds = half * 0.5f;
+    if (ImGui::SliderFloat(f1_text("Minimum transformation time"), &seconds, 0.0f, 6.0f, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) {
+        Port_SettingSave("transform_min", (int)(seconds * 2.0f + 0.5f));
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) { Port_SettingsWrite(); }
+    ImGui::SetItemTooltip("%s", f1_text("A transformation lasts at least this long, so that its animation and line are not cut. 0: off.\nNot used online."));
 }
 
 // ---- the automatic update (gs/net_update.c) ----

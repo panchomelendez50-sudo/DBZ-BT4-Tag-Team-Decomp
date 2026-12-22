@@ -1010,22 +1010,7 @@ s32 BtlAtk_GetDamage(BtlTechChr *chr) {
 
     val = val * BtlStat_GetMeleeDamageScale(chr);
     const Bt4BalanceRule *balance = Bt4Balance_Rule(BtlChar_GetObj(chr)->chara);
-    s32 melee = balance->melee;
-    if (id == 0x55 || id == 0x56) {
-        /* A dedicated throw modifier is applied in BtlAct_Throw. */
-        if (balance->throwPercent && Bt4Balance_UsesWheeloThrowFix()) melee = 0;
-        else if (balance->classFlags & BT4_BALANCE_GIANT) melee = 100;
-    }
-    val = val * (100 + melee) / 100;
     val = BtlAtk_ApplyAbilities(chr, val, id);
-    switch (BtlAct_GetCurrent(chr)) {
-        case 0x93:
-        case 0x94:
-        case 0xA3:
-        case 0xA4:
-            val = val * 70 / 100; /* Mighty Pressure and its two launch-angle branches. */
-            break;
-    }
     hits = BtlObjAnim_QueryEvent(obj, 1, 0, 3);
     if (hits >= 2) {
         val /= hits;
@@ -1049,9 +1034,6 @@ s32 BtlAtk_GetGuardDamage(BtlTechChr *chr) {
 
     val = val * BtlStat_GetMeleeDamageScale(chr);
     const Bt4BalanceRule *balance = Bt4Balance_Rule(BtlChar_GetObj(chr)->chara);
-    s32 melee = balance->melee;
-    if ((balance->classFlags & BT4_BALANCE_GIANT) && (id == 0x55 || id == 0x56)) melee = 100;
-    val = val * (100 + melee) / 100;
     if (BtlAct_TestPoweredSkill(chr, 0x10)) {
         if ((u32)id < 0xB) {
             val -= val * 3 / 10;
@@ -1589,9 +1571,11 @@ s32 BtlParam_GetAuraKind(BtlTechChr *chr) {
     } else if (BtlMember_HasAbility(chr, 0x54)) {
         v = 8;
     } else if (BtlMember_HasAbility(chr, 0x55)) {
-        v = 9;
+        v = 0x0C; /* Mod BT4 (Fase 8): objeto 0x7B, aura SSJ Dios */
     } else if (BtlMember_HasAbility(chr, 0x56)) {
-        v = 10;
+        v = 0x0B; /* objeto 0x7C, aura Ultra Instinto */
+    } else if (BtlMember_HasAbility(chr, 0x7F)) {
+        v = 0x0D; /* objeto 0x19, aura Bestia */
     }
     return v;
 }
@@ -1758,9 +1742,7 @@ s32 BtlParam_GetUnk8A(BtlTechChr *chr, u32 n) {
     if (n >= 5) {
         n = 0;
     }
-    /* Neutral entry, combo entry and the triangle fallback share the paired animations.
-       The aerial and ground specials use the same bit solely for the retreat. */
-    return n == 3 || Bt4Balance_UsesOnlineRules() ? param->unk8A[n] & ~1 : param->unk8A[n];
+    return param->unk8A[n];
 }
 
 /* Parameter +0x1C. */
@@ -1835,14 +1817,7 @@ s32 BtlParam_GetKiRegenRate(BtlTechChr *chr) {
     BtlTechObj *obj = BtlChar_GetObj(chr);
     const Bt4BalanceRule *rule = Bt4Balance_Rule(obj->chara);
     s32 v = obj->param->kiRegen / 30;
-    if (Bt4Balance_UsesOnlineRules()) {
-        const s32 frames = 30 * (rule->classFlags ? 6 : 5);
-        v = (20000 + frames - 1) / frames - (s32)(BtlStat_EvalCurve(0, 1) / 30.0f);
-    } else if (obj->chara == 80) {
-        v = 85;
-    } else if (rule->passive && v <= 0) {
-        v = 125;
-    }
+    (void)rule;
 
     return BtlUtil_Max(v + BtlStat_GetKiRegenBonus(chr), 0);
 }

@@ -128,6 +128,9 @@ extern s32 BtlParam_GetFlags(BtlActDChr *chr);
 extern s32 BtlParam_GetUnk2(BtlActDChr *chr);
 extern s32 BtlParam_CanFly(BtlActDChr *chr);   /* can fly: parameter flag 0x1000 clear, or ability 0x36 */
 extern s32 BtlKiBlast_GetKiCost(BtlActDChr *chr);   /* ki cost of the current attack */
+#ifdef PORT
+extern s32 BtlKiBlast_GetFlags(BtlActDChr *chr);
+#endif
 extern void BtlCharApi_GetNodePos(s32 objId, s32 node, Vec4 *out);
 extern void BtlCharApi_CalcAimDir(s32 objId, s32 node, Vec4 *pos, Vec4 *out, f32 a, f32 b);
 extern s32 BtlObjAnim_QueryEvent(void *obj, u64 mask, s32 layer, s32 what); /* motion event query: what 0 = first frame, 3 = count */
@@ -187,6 +190,9 @@ s32 BtlAct_KiBlastChargeB3(BtlActDChr *chr, s32 phase) {
         BtlAnim_Play(chr, 0x8D, 0.15f);
         chr->unkDF0 = BtlAct_PlaySubAnim(chr, 0x8F);
         BtlChar_SetFxBit(chr, 0x17);
+#ifdef PORT
+        if (!(BtlKiBlast_GetFlags(chr) & 0x200)) /* thrown weapon: no energy charge sound */
+#endif
         BtlCharSnd_PlayCommon(chr, 0x2E);
         chr->unkDE0++;
         chr->unkDE4 = 0x1E;

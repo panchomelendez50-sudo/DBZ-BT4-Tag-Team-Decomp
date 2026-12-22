@@ -444,6 +444,11 @@ s32 BtlColl_GuardBlast(BtlCollChr *chr, BtlCollHit *hit) {
     }
     BtlChar_SetFlag(chr, 0x66);
     BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
+#ifdef PORT
+    if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon, blocked: the sound of a thrown stone */
+        BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
+    } else
+#endif
     switch (BtlKiBlast_GetTypeOfHit(hit)) {
     case 2:
         BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
@@ -706,6 +711,10 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
     BtlChar_SetFxBit(chr, 0x1D);
     if (BtlKiBlast_GetTypeOfHit(hit) == 2) {
         BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
+#ifdef PORT
+    } else if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon (PortBlast_IsWeapon): the sound of an armed blow */
+        BtlCharSnd_RequestAt(&hit->pos, 0, 0x4D, 200.0f, 1500.0f);
+#endif
     } else {
         BtlCharSnd_RequestAt(&hit->pos, 0, BtlChar_FrameMod(2) ? 0x1B : 0x11, 200.0f, 1500.0f);
     }
@@ -1358,12 +1367,14 @@ s32 BtlColl_TryDeflect(s32 objId, BtlCollHit *hit) {
     }
     if (BtlChar_TestFlag(chr, 0x41)) {
         if (chr->unk1074 > 0) {
-            if (!(BtlParam_GetFlags(chr) & 2)) {
+            /* (a fighter that absorbs blasts knocks a thrown weapon away as the others do) */
+            if (!(BtlParam_GetFlags(chr) & 2) || (BtlKiBlast_GetFlagsOfHit(hit) & 0x100)) {
                 perfect = 1;
             }
         }
     }
-    if (!perfect) {
+    /* (also one that is already absorbing, flag 0x54: a thrown weapon bounces off) */
+    if (!perfect && !(BtlChar_TestFlag(chr, 0x54) && (BtlKiBlast_GetFlagsOfHit(hit) & 0x100))) {
         switch (hit->atk->kind) {
         case 0:
         case 4:
@@ -1471,6 +1482,9 @@ s32 BtlColl_TryAbsorb(s32 objId, BtlCollHit *hit) {
     }
     if (hit->unk54 == 1) {
         return 0;
+    }
+    if (hit->type == BTL_HIT_BLAST && hit->atk != NULL && (BtlKiBlast_GetFlagsOfHit(hit) & 0x100)) {
+        return 0; /* a thrown weapon has no energy to absorb */
     }
     if (!BtlChar_TestFlag(chr, 0x54)) {
         if (BtlChar_TestFlag(chr, 0x41)) {
@@ -1633,6 +1647,11 @@ void BtlColl_PlayContactSound(BtlCollHit *hit) {
             sound = BtlChar_FrameMod(2) ? 0x1B : 0x11;
             break;
         }
+#ifdef PORT
+        if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon against the stage: the sound of a thrown stone */
+            sound = 0x42;
+        }
+#endif
         if (sound >= 0) {
             BtlCharSnd_RequestAt(&hit->pos, 0, sound, 200.0f, 1500.0f);
         }

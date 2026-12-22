@@ -161,7 +161,7 @@ void EftOrbTail_Init(EftAbTask *task, EftOrbTailArg *arg) {
 
     memset(w, 0, sizeof(EftOrbTail));
     w->arg = *arg;
-    switch (arg->kind) {
+    switch ((u32)arg->kind > 13 ? 14u : (u32)arg->kind) { /* custom build: BT4 aura types 0x0B-0x0D had no colour group (burstPalette[7] read out of range: crash in the decomp, e.g. Goku UI Senal 220) */ case 11: w->arg.kind = 0; break; case 12: w->arg.kind = 2; break; case 13: w->arg.kind = 1; break; case 14: w->arg.kind = 5; break;
     case 7:
         w->arg.kind = 1;
         break;

@@ -18,7 +18,10 @@ static inline int Bt4_DamageSlot(int id){
     -1,6,-2,-2,2,2,2,2,2,-1,2,-1,-1,-1,-1,-1,-1,1,1,-1,
     -2,2,2,2,2,-1,-1,-1,-1,1
     };
-    return (unsigned)id<250?slot[id]:-1;
+    /* custom build: the added and moved costumes make a costume number say nothing about damage */
+    (void)slot;
+    (void)id;
+    return -1;
 }
 static inline int Bt4_DamageBase(int id,int color){
     if(color==-1 || color!=Bt4_DamageSlot(id))return -1;

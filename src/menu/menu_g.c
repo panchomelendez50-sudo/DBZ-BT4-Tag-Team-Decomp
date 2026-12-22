@@ -312,6 +312,19 @@ void ItemPanel_SetChara(s32 side, s32 chara, s32 slot, s32 set, s32 fromRec) {
         p->limit = 10;
     }
     p->cursor = 0;
+#ifdef PORT
+    {
+        /* A new fighter: its own items (mod.txt items<plate>=) at the highest level, not its template's saved set. */
+        extern int Port_PanelSkinItems(int side, int plate, s32 *out);
+        extern s32 ChrTbl_GetMaxLevel(s32 chara);
+        s32 own[8], k;
+        if (!fromRec && Port_PanelSkinItems(side, set + 1, own) >= 0) {
+            for (k = 0; k < 8; k++) p->item.id[k] = (u16)(own[k] > 0 ? own[k] : 0);
+            p->limit = ChrTbl_GetMaxLevel(chara);
+            p->used = ItemSet_Fit(p->item.id, p->items, p->limit, &p->count);
+        }
+    }
+#endif
 }
 
 /* Opens the panel. */

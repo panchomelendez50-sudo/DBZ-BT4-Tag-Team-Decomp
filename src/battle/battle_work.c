@@ -750,12 +750,9 @@ s32 Battle_Load(void) {
     TagBattle_Prepare();
 #ifdef PORT
     extern int Port_NetActive(void), Port_NetSpectating(void), Port_DiosViewerActive(void);
-    sOnlineBalance = Battle_GetMode() == BTL_MODE_TRAINING || Port_NetActive() ||
-                     Port_NetSpectating() || TagBattle_Network() || Port_DiosViewerActive();
-    {
-        extern int Port_NetWheeloThrowFix(void);
-        sWheeloThrowFix = Battle_GetMode() == BTL_MODE_TRAINING || Port_NetWheeloThrowFix();
-    }
+    sOnlineBalance = 0; /* custom build: no online/training balance rules */
+    (void)Port_NetActive; (void)Port_NetSpectating; (void)Port_DiosViewerActive;
+    sWheeloThrowFix = 0; /* custom build: online balance off */
     { extern void BattleReplay_DiosRandomAtLoad(void); BattleReplay_DiosRandomAtLoad(); }
 #endif
     BtlObj_Init(1);

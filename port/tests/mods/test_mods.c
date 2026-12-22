@@ -10,6 +10,12 @@
  * Ends with "mods OK"; a failed check prints it and exits with 1. */
 #include "../../src/gs/mods.c"
 
+/* (in the game: port/src/plat_mods.c; no new fighters here) */
+int Port_SkinModId(int code) {
+    (void)code;
+    return -1;
+}
+
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef _WIN32
@@ -29,6 +35,16 @@ int Port_TagBattleRenderActive(void) { return 0; }
 int Port_HudSwap(void) { return 0; }
 const char *MenuTranslation_Text(const char *id) { return strcmp(id, "combo-hits/0/0") == 0 ? "Golpes" : NULL; }
 const char *MenuTranslation_Locale(void) { return "es"; }
+/* bt3.music's sound side (snd_adx.c, snd_ma.c, plat_songs.c): no sound here */
+int gPortMusicPercent = 100;
+const char *PortSongs_Dir(void) { return "."; }
+void *PortMa_StartAt(const char *path, int loop, double seconds, float volume) { (void)path; (void)loop; (void)seconds; (void)volume; return NULL; }
+void PortMa_Stop(void *handle) { (void)handle; }
+void PortMa_SetVolume(void *handle, float gain) { (void)handle; (void)gain; }
+void PortMa_Pause(void *handle, int paused) { (void)handle; (void)paused; }
+void Port_ModPauseMusic(int paused) { (void)paused; }
+void Port_ModMusicDuck(float gain) { (void)gain; }
+int Port_GameMusicPaused(void) { return 0; }
 
 static FpState sFp;
 int PortPanels_Read(FpState *out) { *out = sFp; return 1; }

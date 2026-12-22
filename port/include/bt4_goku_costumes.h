@@ -68,7 +68,8 @@ static inline int Bt4Costume_IsGohanSaiyaman(int chara, int costume) {
 
 static inline unsigned Bt4Costume_Grant(int chara, int costume) {
     if (Bt4Costume_IsGohanSaiyaman(chara,costume)) return BT4_COSTUME_GRANT_GOHAN;
-    if (chara == BT4_VIDEL && costume == BT4_VIDEL_EXCLUSIVE_SLOT) return BT4_COSTUME_GRANT_VIDEL;
+    /* custom build: offline that number may be a costume of the user's own */
+    if (chara == BT4_VIDEL && costume == BT4_VIDEL_EXCLUSIVE_SLOT && Port_NetExclusiveCostumes()) return BT4_COSTUME_GRANT_VIDEL;
     return 0;
 }
 

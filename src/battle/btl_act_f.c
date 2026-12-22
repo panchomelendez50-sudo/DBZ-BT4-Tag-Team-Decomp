@@ -603,12 +603,23 @@ void BtlSuper_Finish(BtlSuperChr *chr, s32 cls) {
  * Actions 0x106..0x108: a beam technique. Start animation (level 2 hit-stop) -> charge loop until the effect
  * raises flag 0xA7 (150 frames at most) -> fire -> firing loop until flag 0xA8 (150 frames at most) -> end.
  */
+#ifdef PORT
+extern void BtlChargePartner_Play(BtlSuperChr *chr, s32 cls, s32 motion); /* mi-version: charge_partner1..3= of a new fighter */
+extern void BtlClashPartner_Step(BtlSuperChr *chr, s32 loop);
+extern void BtlClashPartner_End(BtlSuperChr *chr);
+#else
+#define BtlChargePartner_Play(chr, cls, motion)
+#define BtlClashPartner_Step(chr, loop)
+#define BtlClashPartner_End(chr)
+#endif
+
 void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
     s32 *timer = &chr->work[2];
     s32 cls = BtlAct_GetCurrentClass(chr);
     u32 flagsB = BtlSuper_GetFlags(chr, cls);
 
     if (phase == 0) {
+        BtlChargePartner_Play(chr, cls, 0);
         BtlAnim_Play(chr, SUPER_ANIM(cls, 0), 0.0f);
         BtlSuper_Begin(chr, cls, 0);
         BtlSuper_PlayStartSound(chr, cls, 0);
@@ -648,6 +659,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
                 if (rate > 1.0f) BtlAnim_SetStep(chr, 2.0f * rate);
             }
             BtlAnim_AdvanceThen(chr, SUPER_ANIM(cls, 1), 0.0f, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_RequestHitStop(chr, 0);
             BtlSuper_SetClass(chr, cls);
             break;
@@ -656,6 +668,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         case 0x14A:
             aim = 1;
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_RequestHitStop(chr, 0);
             BtlSuper_SetClass(chr, cls);
             BtlSuper_SetObjUnk(chr);
@@ -688,6 +701,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
                 BtlSuper_RequestHitStop(chr, 1);
             }
             if (BtlAnim_IsNew(chr)) {
+                BtlChargePartner_Play(chr, cls, 1);
                 ChrCam_EndCut(chr);
                 if (flagsB & 0x2000) {
                     if (!TagBattle_Active()) {
@@ -701,11 +715,13 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
                     BtlChar_SetFlag(chr, 0x55);
                 }
             }
+            BtlClashPartner_Step(chr, 0);
             break;
         case 0x108:
         case 0x12A:
         case 0x14C:
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 0);
             BtlSuper_ShakeOnEvent(chr, cls, 1);
             BtlSuper_Recoil(chr, cls, 1);
             if (++*timer > BTL_SUPER_TIMEOUT) {
@@ -719,6 +735,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         case 0x10B:
         case 0x12D:
         case 0x14F:
+            BtlClashPartner_Step(chr, 0);
             if (cls == 3 && Bt4Balance_FasterRecovery(chr)) BtlAnim_SetStep(chr, 3.0f);
             if (BtlAnim_Advance(chr, 0)) {
                 chr->work[1] = 1;
@@ -740,6 +757,18 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
         BtlChar_SetFxBit(chr, 0x10);
         BtlSuper_SetFiringFlags(chr);
+#ifdef PORT
+        { /* mi-version: fall_from1..3=: the opponent stands still until the falling shot is near */
+            extern s32 BtlFallShot_TakeHold(BtlSuperChr *chr);
+
+            if (BtlFallShot_TakeHold(chr)) {
+                BtlSuper_RequestHitStop(chr, 1);
+                if (!TagBattle_Active()) {
+                    BtlChar_SetFlag(chr, 0x125);
+                }
+            }
+        }
+#endif
         if (BtlInput_TestAction(chr, 0x6F, 1)) {
             BtlChar_SetHeldFlag(chr, 0x9E);
             BtlChar_SetHeldFlag(chr, 0x9D);
@@ -763,6 +792,11 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+        s32 next = BtlAct_GetRequested(chr);
+
+        if (next < 0x130 || next > 0x132) { /* (a beam clash keeps the partner: BtlAct_ClashStruggleHandler) */
+            BtlClashPartner_End(chr);
+        }
         BtlSuper_Leave(chr, cls);
     }
 }
@@ -1857,6 +1891,9 @@ extern f32 BtlSuper_GetRushSpeed(ActGChr *chr, s32 slot);
  * btl_act_g.c was) the `beqz` after BtlChar_TestFlag(chr, 5) comes out as `beqzl` with the target's
  * `lw a2,0x964(s0)` in its delay slot instead of the fall-through's `move a0,s0`.
  */
+#ifdef PORT
+extern void BtlRushPartner_Begin(ActGChr *chr, s32 cls); /* mi-version: charge_partner1..3= in a rush technique */
+#endif
 void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
     s32 *still = &chr->work[2];
     s32 *frames = &chr->work[3];
@@ -1882,6 +1919,9 @@ void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
                 chr->work[0] |= 1;
                 break;
         }
+#ifdef PORT
+        BtlRushPartner_Begin(chr, slot);
+#endif
     }
     if (phase == 1) {
         ActGPose *pose = BtlChar_GetPos(chr);
@@ -2053,6 +2093,11 @@ void BtlAct_SuperRushDashHandler(ActGChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+#ifdef PORT
+        if (BtlAct_GetRequested((BtlSuperChr *)chr) != slot + 0x12B) { /* (it stays for the start of the hit sequence) */
+            ((void (*)(ActGChr *))BtlClashPartner_End)(chr);
+        }
+#endif
         BtlSuper_Leave(chr, slot);
     }
 }
@@ -2233,6 +2278,12 @@ void BtlAct_SuperRushSequenceHandler(ActGChr *chr, s32 phase) {
             chr->work[0] |= 4;
         }
         if (chr->work[0] & 1) {
+#ifdef PORT
+            {
+                extern void BtlChargePartner_EndForSequence(ActGChr *chr);
+                BtlChargePartner_EndForSequence(chr);
+            }
+#endif
             BtlSuper_SetupRushDamage(chr, slot, 0);
             switch (BtlAct_GetPrev(chr)) {
                 case 0x11B:
@@ -2525,6 +2576,9 @@ void BtlAct_SuperRushSequenceHandler(ActGChr *chr, s32 phase) {
         BtlChar_SetFlag(chr, 0x37);
         BtlChar_SetFlag(chr, 0xCD);
         if (chr->work[0] & 1) {
+#ifdef PORT
+            ((void (*)(ActGChr *))BtlClashPartner_End)(chr);
+#endif
             BtlSuper_Leave(chr, slot);
             if (chr->thr.unk5C != 0) {
                 ActGPose *pose = BtlChar_GetPos(chr);
@@ -3066,6 +3120,19 @@ s32 BtlAct_UltimateStartHandler(ActGChr *chr, s32 phase) {
 void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
     s32 slot = BtlAct_GetCurrentClass(chr);
 
+#ifdef PORT
+    { /* mi-version: the partner of charge_partner1..3= stays through the clash, in its motion 0 */
+        BtlSuperChr *own = (BtlSuperChr *)chr;
+
+        if (phase == 0) {
+            BtlChargePartner_Play(own, slot, 0);
+        } else if (phase == 1) {
+            BtlClashPartner_Step(own, 1);
+        } else if (phase == 3) {
+            BtlClashPartner_End(own);
+        }
+    }
+#endif
     if (phase == 0) {
         s32 anim = SUPER_ANIM(slot, 3);
 

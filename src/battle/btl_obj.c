@@ -502,6 +502,11 @@ void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
         if (id >= 0 && id < BTL_OBJ_MAX) {
             Port_SkillRewrite(res->file[0].id, (u16 **)((u8 *)obj + 0xBC), skillText[id], 12000);
         }
+    } else {
+        /* (mi-version) A fighter of the disc: forget the mod forms noted for the fighter whose parameter block was at
+           this address before, or its own transformations lead to that mod (voice, portrait, HUD, music). */
+        extern void Port_FormSkinClear(void *param);
+        Port_FormSkinClear(*(void **)((u8 *)obj + 0x91C));
     }
 #endif
     BtlObj_InitChains(obj);
@@ -645,6 +650,26 @@ void BtlObj_Term(void) {
     for(actor=0;actor<10;++actor)if(gTagCharaWork[actor]!=NULL){Heap_Free(gTagCharaWork[actor]);gTagCharaWork[actor]=NULL;}
 }
 
+#ifdef PORT
+/* Mods: a node more than 1000 units away from the hip (node 2) is a weapon hidden by its animation: it is not drawn
+   and does not stretch the world box (the huge box made the whole fighter cull off screen). Measured from the hip
+   so that a fighter hidden whole, by moving the hip itself, keeps the original behaviour. */
+static s32 BtlObj_PortNodeFar(BtlObj *obj, BtlObjPart *part) {
+    BtlObjPart *hip = BtlObj_GetNode(obj, 2);
+    f32 dx;
+    f32 dy;
+    f32 dz;
+
+    if (obj->type != BTL_OBJ_TYPE_CHARA || hip == NULL) {
+        return 0;
+    }
+    dx = part->mtx.m[3][0] - hip->mtx.m[3][0];
+    dy = part->mtx.m[3][1] - hip->mtx.m[3][1];
+    dz = part->mtx.m[3][2] - hip->mtx.m[3][2];
+    return dx * dx + dy * dy + dz * dz > 1000.0f * 1000.0f;
+}
+#endif
+
 /* Rebuilds the object's world box from the bounds records of its model. */
 void BtlObj_UpdateBounds(BtlObj *obj, BtlObjState *state) {
     Vec4 rel;
@@ -662,7 +687,11 @@ void BtlObj_UpdateBounds(BtlObj *obj, BtlObjState *state) {
     while (1) {
         if (bound->enabled != 0) {
             part = BtlObj_GetNode(obj, bound->node);
+#ifdef PORT
+            if (BtlObj_IsNodeShown(obj, part->unk08) == 1 && !BtlObj_PortNodeFar(obj, part)) {
+#else
             if (BtlObj_IsNodeShown(obj, part->unk08) == 1) {
+#endif
                 part->active = 1;
                 Vec3_Sub(&rel, &bound->center, &bound->unk10);
                 Mtx_MulVec4(&center, &part->mtx, &rel);
@@ -1489,6 +1518,26 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1) {
     }
     return slot->number;
 }
+
+#ifdef PORT
+/* A heap slot with one model in the port's own memory, beside the game's heap (a model kept for the whole battle). */
+s32 BtlRes_RequestKept(s32 model) {
+    extern unsigned Port_GameBigAlloc(int size);
+    BtlResSlot *slot = BtlRes_AllocSlot();
+    BtlResFile *file;
+
+    if (slot == NULL) {
+        return -1;
+    }
+    BtlRes_SetIds(slot, model, -1, -1);
+    file = &slot->file[0];
+    file->size = File_GetSize(file->id);
+    file->buf = (void *)Port_GameBigAlloc(file->size);
+    file->buf = File_Request3(file->id, file->buf, file->buf != NULL ? file->size : 0);
+    slot->flags |= BTL_RES_SLOT_HEAP;
+    return slot->number;
+}
+#endif
 
 /* Releases a heap slot and its files. Fixed slots are never released. */
 void BtlRes_Free(s32 number) {

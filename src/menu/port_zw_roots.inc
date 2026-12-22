@@ -3,6 +3,7 @@
    Each node/edge is visited once. A closed form cycle gets its first member
    as an accessible base, without duplicating forms reached from other bases. */
 extern s32 PortZw_NetActive(void);
+extern s32 Port_SkinHidden(s32 skin);
 
 s32 PortZw_ListWarriors(s32 *out, s32 max) {
     static s32 edge[PORT_ZW_ROSTER_LIMIT][4];
@@ -24,7 +25,9 @@ s32 PortZw_ListWarriors(s32 *out, s32 max) {
     memset(form, 0, sizeof(form));
     memset(seen, 0, sizeof(seen));
     for (i = 0; i < n; i++) {
-        warrior[i] = Port_SkinIsWarrior(i) != 0;
+        /* (mi-version) every fighter of the mod grid, not only Z Warriors: a new fighter of a character mod (mod.txt
+           mode=new) has no other way into the select screen (the mod grid is not opened from it in this build) */
+        warrior[i] = !Port_SkinHidden(i); /* (hidden=1: only a technique's partner) */
         degree[i] = warrior[i] ? Port_SkinForms(i, edge[i]) : 0;
         if (degree[i] > 4) degree[i] = 4;
         for (j = 0; j < degree[i]; j++) {

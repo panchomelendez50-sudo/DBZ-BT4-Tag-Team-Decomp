@@ -640,6 +640,10 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
             BattleSide_SetModelSlot(side,BtlObj_RequestCharaModel(side,BattleSide_GetStartChara(side),BattleSide_GetStartCostume(side),BattleSide_GetStartVariant(side)));
 #ifdef PORT
         {
+            extern void BtlClashPartner_Preload(void);
+            BtlClashPartner_Preload();
+        }
+        {
             /* PC build: the buffer is the game's own size unless a stage added from outside the disc is larger
                (port/src/plat_stages.c); a file larger than the buffer overruns it, and nothing on the way checks. */
             extern int Port_StageBufSize(void);
@@ -1448,17 +1452,29 @@ void BtlMember_ApplyItems(BattleMember *m) {
     {
         extern s32 BtlZw_BalancedCostume(s32 costume);
         BattleItemSet equipped = m->items;
-        s32 own[4];
+        {
+            extern s32 Port_SkinOwnItems(s32 code);
+            if (m->costume >= 8 && Port_SkinOwnItems(m->costume)) {
+                memset(&equipped, 0, sizeof(equipped)); /* (a new fighter: not its template's customization) */
+            }
+        }
+        s32 own[8];
         if (m->costume >= 8 && !restricted && !BtlZw_BalancedCostume(m->costume) && Port_SkinItems(m->costume, own) > 0) {
             s32 slot = 0;
-            for (i = 0; i < 4; ++i) {
+            for (i = 0; i < 8; ++i) {
                 if (own[i] <= 0 || own[i] > SAVE_ITEM_COUNT) continue;
+                if (equipped.id[i] == 0) { equipped.id[i] = own[i]; continue; } /* (its place as given: the 8th the special) */
                 while (slot < 8 && equipped.id[slot] != 0) ++slot;
                 if (slot == 8) break;
                 equipped.id[slot++] = own[i];
             }
         }
-        ItemSet_GetStats(&equipped, stats, ability, m->chara);
+        {
+            extern int Port_SkinInfo(int code, int field, int fallback);
+            s32 ai = m->costume >= 8 ? Port_SkinInfo(m->costume, 0, -1) : -1;
+            ItemSet_GetStats(&equipped, stats, ability, ai >= 0 ? -1 : m->chara);
+            if (ai >= 0 && stats[4] == 0) stats[4] = ai; /* (a new fighter's ai=, without an AI item) */
+        }
     }
     if(restricted){
         /* Aura Potara also contain a Ki-start bit in the original table.
@@ -1775,6 +1791,9 @@ void BattleSetup_SetMember(s32 sideNo, s32 idx, s32 chara, s32 costume, s32 vari
      if(base>=0){costume=base;variant=1;}}
 #endif
     BtlMember_Init(Member(sideNo, idx), chara, costume, variant, cpuLevel, health, items);
+#ifdef PORT
+    { extern void Port_SetItemPlate(int plate); Port_SetItemPlate(0); } /* (set by the character selects, one fighter) */
+#endif
 }
 
 /* Sets entry idx of the opponent pool and the pool size. */

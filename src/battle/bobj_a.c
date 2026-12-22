@@ -2471,6 +2471,29 @@ void BtlObj_SetEyeFrame(BObj *obj, u32 frame) {
 }
 
 /* Sets the mouth mode (BOBJ_MOUTH_*); arg is the lip track number or pointer for modes 2 and 14. */
+#ifdef PORT
+/* mi-version: a face that stays (BtlObj_HoldFace). The voice lines still move its mouth: set 5 closed, set 7 open. */
+static struct {
+    BObj *obj;
+    s32 track; /* the lip track being said, -1 = none (its number: the model may change under it) */
+    f32 time;
+} sFaceHold[2];
+
+static void faceHoldLip(BObj *obj, s32 mode, s32 arg) {
+    s32 i;
+
+    if (mode != BOBJ_MOUTH_LIP || arg < 0) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        if (sFaceHold[i].obj == obj) {
+            sFaceHold[i].track = arg;
+            sFaceHold[i].time = 0.0f;
+        }
+    }
+}
+#endif
+
 void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
     BObjFace *face;
     BObjMdl *mdl;
@@ -2490,6 +2513,9 @@ void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
             return;
         }
     }
+#ifdef PORT
+    faceHoldLip(obj, mode, arg);
+#endif
     if (!BtlObjFace_CanStart(face, mode)) {
         return;
     }
@@ -2577,6 +2603,75 @@ void BtlObj_SetSubState(BObj *obj, s32 mode, s32 arg) {
         break;
     }
 }
+
+#ifdef PORT
+/* Every frame, after the animation events: keeps the face of mouth sets 5 / 7 on fighter `side` while `on`. */
+void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
+    BObjFace *face = obj->face;
+    BObjLipData *lip;
+    s32 i;
+    s32 open = 0;
+
+    if (face == NULL || !on || !BtlObjMdl_HasMouthSet(&obj->mdl, 5) || !BtlObjMdl_HasMouthSet(&obj->mdl, 7)) {
+        if (sFaceHold[side].obj != NULL && sFaceHold[side].obj == obj && face != NULL && face->mode == BOBJ_MOUTH_HOLD_5) {
+            BtlObj_SetSubState(obj, BOBJ_MOUTH_REST, 0);
+        }
+        sFaceHold[side].obj = NULL;
+        sFaceHold[side].track = -1;
+        return;
+    }
+    if (sFaceHold[side].obj != obj) {
+        sFaceHold[side].obj = obj;
+        sFaceHold[side].track = -1;
+    }
+    lip = NULL;
+    if (sFaceHold[side].track >= 0 && BtlObjMdl_HasLipTrack(&obj->mdl, sFaceHold[side].track)) {
+        lip = obj->mdl.lip[sFaceHold[side].track];
+    }
+    if (lip != NULL) {
+        for (i = 0; i < lip->count && (f32)lip->keys[i].frame <= sFaceHold[side].time; i++) {
+            open = lip->keys[i].code != 0;
+        }
+        if (lip->count == 0 || sFaceHold[side].time >= (f32)lip->keys[lip->count - 1].frame) {
+            sFaceHold[side].track = -1;
+            open = 0;
+        }
+        sFaceHold[side].time += face->step;
+        /* (open and shut while a word lasts, as the talk patterns do) */
+        if (open && ((s32)sFaceHold[side].time / 6) % 3 == 2) {
+            open = 0;
+        }
+    }
+    if (face->mode < BOBJ_MOUTH_HOLD_5 || face->mode > BOBJ_MOUTH_HOLD_8) {
+        BtlObj_SetSubState(obj, BOBJ_MOUTH_HOLD_5, 0);
+    }
+    if (face->mode == BOBJ_MOUTH_HOLD_5) { /* (an animation's own open mouth stays as it is) */
+        face->shape = open ? 7 : 5;
+    }
+}
+#endif
+
+#ifdef PORT
+/* A partner that is the fighter's double (charge_partner1..3=@Mod,0): the face, the blink, the lips and the colour mode
+   (the red of a Kaioken-like skill or technique) of `src`. */
+void BtlObj_CopyLook(BObj *obj, BObj *src) {
+    const u32 bits = BOBJ_FLAG_COLOR_MASK | BOBJ_FLAG_EYE_FORCED;
+    s32 i;
+
+    obj->state.flags = (obj->state.flags & ~bits) | (src->state.flags & bits);
+    obj->state.modeBits = src->state.modeBits;
+    for (i = 0; i < 5; i++) {
+        obj->state.preset[i] = src->state.preset[i];
+    }
+    if (obj->face != NULL && src->face != NULL) {
+        BObjFace face = *src->face;
+
+        face.link = obj->face->link;
+        face.flags = obj->face->flags & src->face->flags;
+        *obj->face = face;
+    }
+}
+#endif
 
 /* Returns the mouth shape in use minus one, or -1 (no face, mouth closed, or the model lacks that set). */
 s32 BtlObj_GetSubState(BObj *obj) {
@@ -2751,6 +2846,12 @@ typedef struct BObjBindView {
 /* BT4 stores these tables once per fighter rather than inside every costume.
    They remain live until the scene's resource manager shuts down. */
 static void *sBt4CharaPack[250][5];
+#ifdef PORT
+#define BT4_SKIN_PACKS 256
+#define BT4_SKIN_KINDS 4
+/* a new fighter's own 750 / 1000 / lips of voice set 1 / of set 2 (its mod folder), by skin */
+static void *sBt4SkinPack[BT4_SKIN_PACKS][BT4_SKIN_KINDS];
+#endif
 extern s32 File_GetSize(s32 id);
 extern void *File_LoadSync(s32 id, void *buf, s32 unused);
 extern unsigned Port_GameBigAlloc(int size);
@@ -2767,6 +2868,14 @@ void Bt4_FreeCharaPacks(void) {
             sBt4CharaPack[c][k] = NULL;
         }
     }
+#ifdef PORT
+    for (c = 0; c < BT4_SKIN_PACKS; c++) for (k = 0; k < BT4_SKIN_KINDS; k++) {
+        if (sBt4SkinPack[c][k] != NULL) {
+            Heap_Free(sBt4SkinPack[c][k]);
+            sBt4SkinPack[c][k] = NULL;
+        }
+    }
+#endif
 }
 
 static void *Bt4_CharaPackById(s32 c, s32 kind) {
@@ -2794,6 +2903,29 @@ static s32 Bt4_MoveDonor(BObjSlot *slot) {
 }
 
 static void *Bt4_CharaPack(BObjSlot *slot, s32 kind) {
+#ifdef PORT
+    /* A new fighter whose mod folder has its own parametros_750.bin (techniques, skills, cameras...) or
+       lista_1000.bin (the command list) or labios_1250.bin / labios_1500.bin (the lip tracks of its own voice, set 1 /
+       set 2): those, not its template's. */
+    s32 file = slot->file[1].id;
+    if (file >= 0x100000 && file < 0x110000 && kind >= 0 && kind < 3) {
+        extern s32 Port_SkinCharaPackSize(s32 file, s32 kind);
+        extern s32 Port_SkinCharaPackRead(s32 file, s32 kind, void *dst, s32 size);
+        s32 skin = (file - 0x100000) / 16, size;
+        s32 own = kind == 2 && (gSaveData->flags & 1) ? 3 : kind; /* the lips of the voice set being played */
+        if (skin < BT4_SKIN_PACKS) {
+            if (sBt4SkinPack[skin][own] == NULL && (size = Port_SkinCharaPackSize(file, own)) > 0) {
+                void *buf = (void *)Port_GameBigAlloc(size);
+                if (buf != NULL && Port_SkinCharaPackRead(file, own, buf, size)) {
+                    sBt4SkinPack[skin][own] = buf;
+                } else if (buf != NULL) {
+                    Heap_Free(buf);
+                }
+            }
+            if (sBt4SkinPack[skin][own] != NULL) return sBt4SkinPack[skin][own];
+        }
+    }
+#endif
     return Bt4_CharaPackById(Bt4_MoveDonor(slot), kind);
 }
 

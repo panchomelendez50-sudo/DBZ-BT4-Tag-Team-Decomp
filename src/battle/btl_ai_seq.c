@@ -1190,8 +1190,8 @@ s32 BtlAiStep_Unk14(BtlAiWork *ai) {
     if (!(val[0] > val[1])) {
         a = b;
     }
-    if (roll < a) {
-        seq->step = (seq->step + 1) % 4;
+    roll = Rand_Range(160); seq->step = 0; /* custom build: as SLUS 0x1B6050/0x1B6140 (BT4 B14): roll 0..159, a miss releases (step 0) */ if (roll < a) {
+        seq->step = seq->timer; /* custom build: the original sets the step to the clash kind (1 or 2); the decomp's (step + 1) % 4 made CPUs press about a quarter as often in clashes */
     }
     switch (seq->timer) {
     case 1:

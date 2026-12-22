@@ -44,6 +44,10 @@
 typedef struct ZipPack { mz_zip_archive zip; SDL_IOStream *io; } ZipPack;
 static ZipPack sZip[32];
 static int sZipCount;
+static uint32_t sExtraCount; /* custom build: how many came from textures_extra */
+static int sExtraOn = 1;
+
+void TexPack_UseExtra(int on) { sExtraOn = on; }
 
 typedef struct Entry {
     uint64_t tex, clut;
@@ -158,6 +162,7 @@ static int hd_lookup(uint32_t psm, uint32_t cbp, uint32_t cpsm) {
     }
     free(sHd[k].path);
     sHd[k].path = strdup(path);
+    sHd[k].archive = -1; /* (a loose file, not the first ZIP's member 0) */
     sHd[k].state = 0;
     sHdKey[k] = key;
     sHdNonce[k] = nonce;
@@ -295,6 +300,52 @@ static SDL_EnumerationResult SDLCALL walk(void *userdata, const char *dir, const
     return SDL_ENUM_CONTINUE;
 }
 
+/* Custom build: replacements in the folder `textures_extra` next to the program come before the pack's own (the first
+   one found under a name is used). TexPack_UseExtra(0) before TexPack_Init leaves them out (the menu's
+   "textures_extra" setting, from the next start). */
+static int extra_folder(char *out, size_t size) {
+    const char *base = SDL_GetBasePath();
+    SDL_PathInfo at;
+    SDL_snprintf(out, size, "%stextures_extra/", base ? base : "");
+    return SDL_GetPathInfo(out, &at) && at.type == SDL_PATHTYPE_DIRECTORY;
+}
+
+int TexPack_ExtraCount(void) {
+    return (int)sExtraCount;
+}
+
+int TexPack_ExtraFolder(void) {
+    char path[2048];
+    return extra_folder(path, sizeof(path));
+}
+
+/* (mi-version) The HD pictures a mod brings with it: <data>/mods/<mod>/hd/, named as the packs name them, for every
+   mod switched on in <data>/mods/enabled.txt. They come before textures_extra and the packs (the first found wins), so
+   a fighter exported as a mod keeps its HD pictures wherever the mod goes. */
+static void mod_hd_folders(void) {
+    extern const char *Port_GameSharedData(void); /* gs/game_profile.c */
+    const char *root = getenv("BT3_DATA");
+    char list[2048], line[512], dir[2600];
+    SDL_PathInfo at;
+    FILE *fp;
+
+    if (root == NULL) root = Port_GameSharedData();
+    if (root == NULL) root = "gamedata";
+    SDL_snprintf(list, sizeof(list), "%s/mods/enabled.txt", root);
+    fp = fopen(list, "r");
+    if (fp == NULL) return;
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        uint32_t before = sCount;
+        line[strcspn(line, "\r\n")] = '\0';
+        if (line[0] == '\0') continue;
+        SDL_snprintf(dir, sizeof(dir), "%s/mods/%s/hd/", root, line);
+        if (!SDL_GetPathInfo(dir, &at) || at.type != SDL_PATHTYPE_DIRECTORY) continue;
+        SDL_EnumerateDirectory(dir, walk, NULL);
+        fprintf(stderr, "bt4: texture pack: %u HD pictures of the mod %s\n", sCount - before, line);
+    }
+    fclose(fp);
+}
+
 void TexPack_Init(void) {
     char nextToProgram[2048];
     const char *root = getenv("BT3_TEXTURES");
@@ -315,7 +366,11 @@ void TexPack_Init(void) {
     uint32_t i, dup = 0;
     SDL_PathInfo info;
 
-    if (!sCount && (root[0] == '\0' || !SDL_GetPathInfo(root, &info) || info.type != SDL_PATHTYPE_DIRECTORY)) {
+    char extra[2048];
+    int useExtra = sExtraOn && extra_folder(extra, sizeof(extra));
+    int useRoot = root[0] != '\0' && SDL_GetPathInfo(root, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+    mod_hd_folders();
+    if (!sCount && !useRoot && !useExtra) {
         free(dir);
         return;
     }
@@ -327,7 +382,13 @@ void TexPack_Init(void) {
         char portuguese[2048];SDL_snprintf(portuguese,sizeof(portuguese),"%s/textures/",getenv("BT4_PTBR_ROOT"));
         SDL_EnumerateDirectory(portuguese,walk,NULL);
     }
-    {
+    if (useExtra) {
+        uint32_t before = sCount;
+        SDL_EnumerateDirectory(extra, walk, NULL);
+        sExtraCount = sCount - before;
+        fprintf(stderr, "bt3: texture pack: %u extra textures in %s\n", sExtraCount, extra);
+    }
+    if (useRoot) {
         char selected[4096];SDL_PathInfo selectedInfo;
         SDL_snprintf(selected,sizeof(selected),"%s%s",dir,BT4_TEXTURE_ARCHIVE);
         /* The managed R3 archive replaces the preceding pack as a whole.
@@ -596,7 +657,8 @@ static size_t image_bytes(const TexPackImage *img) {
 
 /* Called with sLock held: a file read, into its entry */
 static void store(uint32_t id, int ok, const TexPackImage *img) {
-    Entry *e = &sEntries[id];
+    Entry *e = ent(id);
+    if (id >= HD_BASE) fprintf(stderr, "bt4: HD picture read: %s %s %ux%u\n", e->path, ok ? "ok" : "FAILED", ok ? img->w : 0, ok ? img->h : 0);
     if (!ok) {
         e->state = 3;
         return;
@@ -624,7 +686,7 @@ static int SDLCALL reader(void *unused) {
         }
         id = sQueue[sTail++ & (QUEUE - 1)];
         SDL_UnlockMutex(sLock);
-        ok = load(&sEntries[id], &img);
+        ok = load(ent(id), &img);
         SDL_LockMutex(sLock);
         store(id, ok, &img);
         SDL_UnlockMutex(sLock);
@@ -642,7 +704,7 @@ static void trim(uint32_t keep) {
     while (sHeldBytes > sBudget / 4 * 3 && sHeldCount > 0) {
         uint32_t i, old = sHeldCount;
         for (i = 0; i < sHeldCount; i++) {
-            if (sHeld[i] != keep && (old == sHeldCount || sEntries[sHeld[i]].used < sEntries[sHeld[old]].used)) {
+            if (sHeld[i] != keep && (old == sHeldCount || ent(sHeld[i])->used < ent(sHeld[old])->used)) {
                 old = i;
             }
         }
@@ -650,7 +712,7 @@ static void trim(uint32_t keep) {
             return;
         }
         {
-            Entry *e = &sEntries[sHeld[old]];
+            Entry *e = ent(sHeld[old]);
             image_free(&e->img);
             sHeldBytes -= e->held;
             e->held = 0;
@@ -665,14 +727,14 @@ int TexPack_Get(int id, TexPackImage *img) {
     Entry *e;
     int r;
 
-    if (id < 0 || (uint32_t)id >= sCount) {
-        return -1;
+    if (id < 0 || ((uint32_t)id >= sCount && ((uint32_t)id < HD_BASE || (uint32_t)id - HD_BASE >= (uint32_t)sHdN))) {
+        return -1; /* (a Z Warrior's / mod's HD picture: id HD_BASE + k, its entry in sHd) */
     }
     if (sSync < 0) {
         const char *mb = getenv("BT3_PACK_MB");
         sSync = getenv("BT3_PACK_SYNC") != NULL && atoi(getenv("BT3_PACK_SYNC")) != 0;
         sBudget = mb != NULL && atoi(mb) > 0 ? (size_t)atoi(mb) << 20 : TEXPACK_BUDGET;
-        sHeld = malloc(sCount * sizeof(uint32_t));
+        sHeld = malloc((sCount + HD_MAX) * sizeof(uint32_t));
         sLock = SDL_CreateMutex();
         sWake = SDL_CreateCondition();
         if (!sSync && sLock != NULL && sWake != NULL) {
@@ -682,7 +744,7 @@ int TexPack_Get(int id, TexPackImage *img) {
             sSync = 1;
         }
     }
-    e = &sEntries[id];
+    e = ent((uint32_t)id);
     SDL_LockMutex(sLock);
     /* Pending requests must also let a budget-blocked reader make progress.
        Keep the requested image; no other TexPack_Get borrow is live here. */

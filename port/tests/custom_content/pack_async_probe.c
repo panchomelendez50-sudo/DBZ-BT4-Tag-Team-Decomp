@@ -2,6 +2,7 @@
 #include "../../src/gs/gs_texpack.c"
 #include <assert.h>
 const char *Port_GetEnv(const char *name){return SDL_getenv(name);}
+const char *Port_GameSharedData(void){return NULL;}
 const uint8_t *Gs_BlockPtr(uint32_t a,uint32_t b,uint32_t c,uint32_t d,uint32_t e){(void)a;(void)b;(void)c;(void)d;(void)e;return NULL;}
 uint32_t Gs_VramRead(uint32_t a,uint32_t b,uint32_t c,uint32_t d,uint32_t e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
 uint32_t Gs_PageHash(uint32_t page){(void)page;return 0;}

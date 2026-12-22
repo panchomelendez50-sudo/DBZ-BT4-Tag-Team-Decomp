@@ -74,6 +74,7 @@ extern int BtlSkill_GetBlastCost(void GAME_PTR chr, int slot);
 extern void GAME_PTR BtlChar_GetObj(void GAME_PTR chr);
 #define BTLB_CHARGE 0x200
 #define OBJ_NAMES 0xBC
+#define OBJ_FLAGS 0xA40 /* bit 0x40000: tinted red (Kaioken), as the game's HUD tints the face */
 
 /* The name of entry n of a name list (u16 text: lines "xx[&NNN]*...name" after a first character): UTF-8 */
 static void entry_name(const uint16_t *p, int n, char *out, int size) {
@@ -226,10 +227,11 @@ static void tag_snapshot(void) {
             a->ki=rd(m,MEMBER_GAUGE+12);a->kiMax=rd(m,MEMBER_GAUGE+16);
             a->blast=rd(m,MEMBER_GAUGE+20);a->blastMax=rd(m,MEMBER_GAUGE+24);a->maxPower=rd(m,MEMBER_GAUGE+28);
             a->poweredUp=BtlChar_TestFlag(chr,CHR_POWERED_UP)!=0;
-            key=(a->portrait.chara<<8 | (a->portrait.costume&255))+1;
+            key=(a->portrait.chara<<16 | (a->portrait.costume&0xFFFF))+1;
             if(key!=sTagPathKey[i]){
+                extern int Port_SkinPortraitPath(int code, char *out, int size);
                 sTagPathKey[i]=key;sTagPath[i][0]=0;
-                if(a->portrait.chara>=0&&a->portrait.chara<CHARA_MAX)
+                if(a->portrait.chara>=0&&a->portrait.chara<CHARA_MAX&&!Port_SkinPortraitPath(a->portrait.costume,sTagPath[i],FP_PATH))
                     Port_FilePath(1,FACE_FILE+a->portrait.chara-1,NULL,sTagPath[i],FP_PATH);
             }
             memcpy(a->portrait.path,sTagPath[i],FP_PATH);
@@ -252,8 +254,9 @@ static int rd(uint8_t GAME_PTR p, int off) {
     return *(int GAME_PTR)(p + off);
 }
 
+extern int Port_SkinPortraitPath(int code, char *out, int size); /* plat_mods.c */
 static void portrait_path(int side, int slot, int chara, int costume) {
-    int key = (chara << 8 | (costume & 0xFF)) + 1, id;
+    int key = (chara << 16 | (costume & 0xFFFF)) + 1, id; /* (the whole costume: a new fighter's skin code) */
 
     if (sPathKey[side][slot] == key) {
         return;
@@ -261,6 +264,9 @@ static void portrait_path(int side, int slot, int chara, int costume) {
     sPathKey[side][slot] = key;
     sPath[side][slot][0] = '\0';
     if (chara < 0 || chara >= CHARA_MAX) {
+        return;
+    }
+    if (Port_SkinPortraitPath(costume, sPath[side][slot], FP_PATH)) { /* (a new fighter: its own portrait) */
         return;
     }
     id = FACE_FILE + chara; /* (a file under mods/ wins, as for the game's own reads) */
@@ -327,6 +333,11 @@ static void read_side(FpState *st, int side) {
         s->promptShown = Port_HudPromptVisible(side);
     }
     s->chargeHeld = BtlInput_IsHeld(chr, BTLB_CHARGE) != 0;
+    {
+        extern int BtlSide_GetParamUnk2C(int actor);
+        s->exhausted = BtlChar_TestFlag(chr, 0xBE) != 0;
+        s->kiGoal = BtlSide_GetParamUnk2C(actor);
+    }
     s->cpu = BattleSide_IsCpu(actor) != 0;
 #ifdef BT4_TAG_TEAM_EXPANDED
     {extern int TagFusion_Controller(int);if(TagBattle_Active())s->cpu=BattleSide_IsCpu(TagFusion_Controller(actor))!=0;}
@@ -335,6 +346,7 @@ static void read_side(FpState *st, int side) {
         uint8_t GAME_PTR obj = (uint8_t GAME_PTR)BtlChar_GetObj(chr);
         uint32_t at = obj != NULL ? (uint32_t)rd(obj, OBJ_NAMES) : 0;
         const uint16_t *names = at != 0 ? (const uint16_t *)Port_Ptr(at) : NULL;
+        s->kaioken = obj != NULL && (rd(obj, OBJ_FLAGS) & 0x40000) != 0;
         for (i = 0; i < FP_MOVES; i++) {
             entry_name(names, i, s->moves[i].name, (int)sizeof(s->moves[i].name));
             s->moves[i].cost = s->moves[i].name[0] == '\0' ? 0 : i < 2 ? BtlSkill_GetBlastCost(chr, i) : BtlSuper_GetKiCost(chr, i);
@@ -354,6 +366,8 @@ static struct {
     int timer, timerClock, timerSet;
     int statMask[2], statUp[2], hits[2], damage[2], msg[2];
     unsigned hitSeq[2], msgSeq[2];
+    int tech[2];
+    unsigned techSeq[2];
 } sFeed = {0, 1, 0, {0, 0}, {0, 0}, {0, 0}, {-1, -1}, {0, 0}, {0, 0}, {0, 0}};
 
 void Port_HudFeed(int kind, int side, int a, int b) {
@@ -371,6 +385,7 @@ void Port_HudFeed(int kind, int side, int a, int b) {
         break;
     case 4: sFeed.damage[side] = a; break;
     case 5: sFeed.msg[side] = a; sFeed.msgSeq[side]++; break;
+    case 6: sFeed.tech[side] = a; sFeed.techSeq[side]++; break;
     }
 }
 
@@ -409,6 +424,8 @@ void PortPanels_GameTick(void) {
             st.side[s].hitSeq = sFeed.hitSeq[s];
             st.side[s].msg = sFeed.msg[s];
             st.side[s].msgSeq = sFeed.msgSeq[s];
+            st.side[s].tech = sFeed.tech[s];
+            st.side[s].techSeq = sFeed.techSeq[s];
         }
     }
     __atomic_add_fetch(&sSeq, 1, __ATOMIC_ACQ_REL);

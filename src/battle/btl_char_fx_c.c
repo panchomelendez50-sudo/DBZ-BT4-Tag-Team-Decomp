@@ -24,6 +24,9 @@ extern void BtlObj_SetColorMode(FxObj *obj, s32 bit, s32 on);
 extern void EftShotFx_Start(s32 objId, s32 kind);
 extern void EftImpact_SpawnHit(FxPosArg *arg);
 extern s32 *BtlMember_GetActive(FxChr *chr);
+#ifdef PORT
+extern s32 Port_SkinVoiceOf(s32 player, s32 chara); /* plat_mods.c (mi-version): the voice a fighter speaks with */
+#endif
 extern void BtlObj_SetEyeFrame(FxObj *obj, s32 arg);
 extern s32 BtlObj_GetMouthMode(FxObj *obj);
 extern void BtlObj_SetSubState(FxObj *obj, s32 state, s32 arg);
@@ -440,6 +443,18 @@ void BtlFxObj_HandleSubStateEvents(FxObj *obj) {
 /* Manager pass (action stage): the object events of the fighter's own model. */
 void BtlFx_UpdateObjEvents(FxChr *chr) {
     BtlFxObj_HandleSubStateEvents(BtlChar_GetObj(chr));
+#ifdef PORT
+    { /* mi-version: skill flag 0x20000000 = the angry face (mouth sets 5 and 7) stays while the skill's state lasts */
+        extern void BtlObj_HoldFace(FxObj *obj, s32 side, s32 on);
+        extern u32 BtlSkill_GetFlags(FxChr *chr, s32 slot);
+
+        if (chr->player >= 0 && chr->player < 2) {
+            BtlObj_HoldFace(BtlChar_GetObj(chr), chr->player,
+                            BtlChar_TestFlag(chr, 0x98) &&
+                                ((BtlSkill_GetFlags(chr, 0) | BtlSkill_GetFlags(chr, 1)) & 0x20000000) != 0);
+        }
+    }
+#endif
 }
 
 /* Manager pass (camera stage): every effect request and animation event of the fighter, in a fixed order. */
@@ -617,6 +632,8 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
     s32 mask;
     s32 kind;
     s32 sound;
+    s32 voiceChara;
+    s32 voiceActive;
 
     BtlCharApi_GetNodePos(obj->id, 3, &pos);
     if (BtlObjAnim_TestEvent(obj, 0x2000000)) {
@@ -666,6 +683,15 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
         sound = 0x8D4E;
     }
 #endif
+#ifdef PORT
+    /* (mi-version) a new fighter's own voice: these lines are asked for by file number, so the character goes through
+       Port_SkinVoiceOf as in Voice_PlayCharaEx (else a new fighter spoke them with its template's lines of the disc) */
+    voiceChara = Port_SkinVoiceOf(chr->player & 1, obj->chara);
+    voiceActive = Port_SkinVoiceOf(chr->player & 1, *BtlMember_GetActive(chr));
+#else
+    voiceChara = obj->chara;
+    voiceActive = *BtlMember_GetActive(chr);
+#endif
     kind = -1;
     mask = -1;
     on = -1;
@@ -688,7 +714,7 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
         }
     }
     if (kind >= 0) {
-        BtlCharSnd_RequestAt(&pos, 7, sound + obj->chara * 100 + kind, 200.0f, 1500.0f);
+        BtlCharSnd_RequestAt(&pos, 7, sound + voiceChara * 100 + kind, 200.0f, 1500.0f);
     }
     if (mask >= 0) {
         BtlObj_SetSubState(obj, 2, mask);
@@ -706,11 +732,11 @@ void BtlPartner_HandleEvents(FxObj *obj, FxChr *chr) {
     }
     if (on >= 0) {
         if (BtlObjAnim_TestEvent(obj, 0x8000)) {
-            BtlCharSnd_RequestAt(&pos, 7, sound + *BtlMember_GetActive(chr) * 100 + on, 200.0f, 1500.0f);
+            BtlCharSnd_RequestAt(&pos, 7, sound + voiceActive * 100 + on, 200.0f, 1500.0f);
             BtlObj_SetSubState(obj, 2, on);
         }
         if (BtlObjAnim_TestEvent(obj, 0x8000000000)) {
-            BtlCharSnd_RequestAt(&pos, 7, sound + (on + *BtlMember_GetActive(chr) * 100) + 1, 200.0f, 1500.0f);
+            BtlCharSnd_RequestAt(&pos, 7, sound + (on + voiceActive * 100) + 1, 200.0f, 1500.0f);
             BtlObj_SetSubState(obj, 2, on + 1);
         }
     }
@@ -732,12 +758,389 @@ void BtlPartner_Attach(FxChr *chr, s32 res, s32 objId) {
     }
 }
 
+#ifdef PORT
+/*
+ * Rush clash (actions 0xFA / 0xFC) with a partner (mi-version, clash_partner= in a new fighter's mod.txt): another
+ * model trades the blows while the fighter plays its own 0x173 .. 0x175. The model's file (one for each partner of the
+ * side's members and of the forms they can take) is read with the battle's first load and stays in memory; its object
+ * only exists during the clash. Its motions are the model's own:
+ * 0 / 1 = the blows on side 1 / 2 (looped), 2 = the winning blow. Not in TAG battles (object slots).
+ * The same partner throws the opponent once a grab has connected (action 0xB7) if its model has motions 3 / 4: they
+ * follow the fighter's own 0x96 / 0x98 frame by frame (the opponent hangs on the fighter's node 52).
+ */
+#define CLASH_KEPT 3 /* partners per side: the rest of the 12 resource slots are the techniques' */
+static s32 sClashRes[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}};  /* resource slot */
+static s32 sClashFile[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}}; /* the model file in it */
+static s32 sThrowMotion[2] = {-1, -1}; /* the throw motion being played, -1 = none */
+
+static s32 clashPartnerKept(s32 side, s32 res) {
+    s32 i;
+
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (res >= 0 && res == sClashRes[side][i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+s32 BtlClashPartner_IsKept(s32 res) {
+    return clashPartnerKept(0, res) || clashPartnerKept(1, res);
+}
+
+static s32 clashPartnerFileRes(s32 side, s32 file);
+
+/* The resource slot with the partner of the side's fighter in `costume`, -1 none. */
+static s32 clashPartnerRes(s32 side, s32 costume) {
+    extern int Port_SkinClashPartnerFile(int code);
+
+    return clashPartnerFileRes(side, Port_SkinClashPartnerFile(costume));
+}
+
+static s32 clashPartnerFileRes(s32 side, s32 file) {
+    s32 i;
+
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (file >= 0 && sClashRes[side][i] >= 0 && sClashFile[side][i] == file) {
+            return sClashRes[side][i];
+        }
+    }
+    return -1;
+}
+
+static void clashPartnerLoadFile(s32 side, s32 file) {
+    extern s32 BtlRes_RequestKept(s32 model);
+    s32 i;
+
+    if (file < 0 || clashPartnerFileRes(side, file) >= 0) {
+        return;
+    }
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (sClashRes[side][i] < 0) {
+            sClashFile[side][i] = file;
+            sClashRes[side][i] = BtlRes_RequestKept(file);
+            return;
+        }
+    }
+}
+
+static void clashPartnerLoad(s32 side, s32 costume) {
+    extern int Port_SkinClashPartnerFile(int code), Port_SkinChargePartnerFile(int code, int n);
+    s32 n;
+
+    clashPartnerLoadFile(side, Port_SkinClashPartnerFile(costume));
+    for (n = 0; n < 3; n++) {
+        clashPartnerLoadFile(side, Port_SkinChargePartnerFile(costume, n));
+    }
+}
+
+void BtlClashPartner_Preload(void) {
+    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinForms(s32 skin, s32 *out);
+    extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
+    s32 side, i, k, n, code, forms[5];
+
+    for (side = 0; side < 2; side++) {
+        for (i = 0; i < CLASH_KEPT; i++) {
+            sClashRes[side][i] = -1;
+            sClashFile[side][i] = -1;
+        }
+        if (TagBattle_Active()) {
+            continue;
+        }
+        clashPartnerLoad(side, BattleSide_GetStartCostume(side));
+        for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
+            clashPartnerLoad(side, BattleSide_GetMemberCostume(side, i));
+        }
+        for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
+            code = BattleSide_GetMemberCostume(side, i);
+            n = code >= 8 ? Port_SkinForms((code - 8) / 4, forms) : 0;
+            for (k = 0; k < n; k++) {
+                clashPartnerLoad(side, 8 + forms[k] * 4);
+            }
+        }
+    }
+}
+
+static s32 clashPartnerOn(FxChr *chr) {
+    return chr->player >= 0 && chr->player < 2 && chr->partner.active &&
+           clashPartnerKept(chr->player, chr->partner.res);
+}
+
+static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim);
+
+/* Brings the partner in if it is not there yet, and starts one of its motions. */
+void BtlClashPartner_Play(FxChr *chr, s32 anim) {
+    if (chr->player >= 0 && chr->player < 2) {
+        /* (the fighter now on the stage's: member switch, transformation) */
+        clashPartnerPlay(chr, clashPartnerRes(chr->player, BtlMember_GetActive(chr)[1] /* costume code */), anim);
+    }
+}
+
+static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim) {
+    extern s32 BtlObj_Create(s32 type, void *res, s32 active);
+    extern void *BtlRes_GetSlot(s32 number);
+    s32 n = chr->player;
+    s32 id;
+
+    sThrowMotion[n] = -1;
+    if (!chr->partner.active) {
+        if (res < 0) {
+            return;
+        }
+        id = BtlObj_Create(2, BtlRes_GetSlot(res), 1);
+        if (id < 0) {
+            return;
+        }
+        BtlPartner_Attach(chr, res, id);
+    }
+    if (clashPartnerOn(chr)) {
+        BtlPartner_PlayAnim(chr, 0x19E + anim);
+    }
+}
+
+void BtlClashPartner_Step(FxChr *chr, s32 loop) {
+    if (clashPartnerOn(chr) && BtlPartner_StepAnim(chr) && loop) {
+        FxObjAnim *anim = &BtlObj_Get(chr->partner.objId)->anim;
+
+        anim->frame = 0.0f;
+        anim->prevFrame = 0.0f;
+    }
+}
+
+/* Per cent of the clash camera's distance: further back when a partner stands in front of a fighter. */
+s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
+    extern int Port_SkinClashCamera(int code);
+
+    if (side < 0 || side > 1 || clashPartnerRes(side, costume) < 0) {
+        return 100;
+    }
+    return Port_SkinClashCamera(costume);
+}
+
+static s32 sRushClass[2] = {0, 0}; /* the rush technique (class 2..4) whose charge partner copies the fighter, 0 = none */
+static s32 sRushMotion[2] = {-1, -1};
+
+static s32 sFireSize[2] = {1000, 1000}; /* the camera's size of the fighter while its charge partner fires, in thousandths */
+
+void BtlClashPartner_End(FxChr *chr) {
+    if (chr->player >= 0 && chr->player < 2) {
+        sRushClass[chr->player] = 0;
+        sFireSize[chr->player] = 1000;
+    }
+    if (clashPartnerOn(chr)) {
+        sThrowMotion[chr->player] = -1;
+        BtlPartner_Release(chr);
+    }
+}
+
+/* Brings the partner in for a throw that has connected; a model without those motions stays away. */
+void BtlClashPartner_Throw(FxChr *chr, s32 motion) {
+    u8 *head;
+
+    BtlClashPartner_Play(chr, motion);
+    if (clashPartnerOn(chr)) {
+        /* (an empty part of the model file may point at the next one: a motion starts with 0x61) */
+        head = (u8 *)BtlObj_Get(chr->partner.objId)->anim.head;
+        if (head == NULL || *head != 0x61) {
+            BtlClashPartner_End(chr);
+            return;
+        }
+        sThrowMotion[chr->player] = motion;
+    }
+}
+
+/* A beam technique (charge_partner1..3= in the mod.txt; class 2, 3, 4 = technique 1, 2, the ultimate): its partner
+   stands with the fighter from the start of the charge (its motion 0, looped) and fires with it (its motion 1, once).
+   BtlClashPartner_Step and _End serve it too. */
+void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
+    extern int Port_SkinChargePartnerFile(int code, int n);
+    s32 res;
+    u8 *head;
+
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    res = clashPartnerFileRes(chr->player, Port_SkinChargePartnerFile(BtlMember_GetActive(chr)[1], cls - 2));
+    if (res < 0 || (chr->partner.active && chr->partner.res != res)) {
+        return;
+    }
+    clashPartnerPlay(chr, res, motion);
+    if (clashPartnerOn(chr)) {
+        head = (u8 *)BtlObj_Get(chr->partner.objId)->anim.head;
+        if (head == NULL || *head != 0x61) { /* (the model has no such motion) */
+            BtlClashPartner_End(chr);
+        }
+    }
+    if (motion == 1 && clashPartnerOn(chr)) {
+        extern int Port_SkinChargeFireSize(int code, int n);
+
+        sFireSize[chr->player] = Port_SkinChargeFireSize(BtlMember_GetActive(chr)[1], cls - 2);
+    } else {
+        sFireSize[chr->player] = 1000;
+    }
+}
+
+/* A rush technique with a charge partner: it copies the fighter frame by frame. Its motions: 0, 1 = the charge, 2, 3 = the
+   dash, 4 = the start of the hit sequence (it goes away when this one ends), 5 = the end of a dash that missed. */
+void BtlRushPartner_Begin(FxChr *chr, s32 cls) {
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    BtlChargePartner_Play(chr, cls, 0);
+    if (clashPartnerOn(chr)) {
+        sRushClass[chr->player] = cls;
+        sRushMotion[chr->player] = 0;
+    }
+}
+
+static void rushPartnerFollow(FxChr *chr) {
+    s32 n = chr->player;
+    s32 cls = sRushClass[n];
+    s32 motion;
+    FxObjAnim *own;
+    FxObjAnim *anim;
+
+    switch (BtlAnim_GetId(chr) - (cls * 0x22 + 0xC1)) {
+    case 0: motion = 0; break;
+    case 1: motion = 1; break;
+    case 2: motion = 2; break;
+    case 3: motion = 3; break;
+    case 6: motion = 5; break;
+    case 0x17: motion = 4; break;
+    default: motion = -1; break;
+    }
+    if (motion < 0) {
+        BtlClashPartner_End(chr);
+        return;
+    }
+    if (motion != sRushMotion[n]) {
+        BtlChargePartner_Play(chr, cls, motion);
+        sFireSize[n] = 1000;
+        if (!clashPartnerOn(chr)) { /* (the model has no such motion) */
+            return;
+        }
+        sRushMotion[n] = motion;
+    }
+    own = &BtlChar_GetObj(chr)->anim;
+    anim = &BtlObj_Get(chr->partner.objId)->anim;
+    if (motion == 4 && own->frame >= anim->end) {
+        BtlClashPartner_End(chr);
+        return;
+    }
+    anim->frame = own->frame < anim->end ? own->frame : anim->end;
+    anim->prevFrame = own->prevFrame < anim->end ? own->prevFrame : anim->end;
+}
+
+/* Whether a partner of the mod.txt's is with the fighter now. */
+s32 BtlChargePartner_IsWith(FxChr *chr) {
+    return clashPartnerOn(chr);
+}
+
+/* How many times its height the camera should take the fighter for: a giant beside it does as a giant of the game's. */
+f32 BtlChargePartner_CameraSize(FxChr *chr) {
+    return clashPartnerOn(chr) ? sFireSize[chr->player] / 1000.0f : 1.0f;
+}
+
+/* Whether the partner now with the fighter is its double: a charge partner in the fighter's own costume. */
+static s32 chargePartnerIsDouble(FxChr *chr) {
+    extern int Port_SkinChargePartnerFile(int code, int n), Port_SkinChargePartnerSame(int code, int n);
+    s32 code;
+    s32 n;
+
+    if (!clashPartnerOn(chr)) {
+        return 0;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    for (n = 0; n < 3; n++) {
+        if (Port_SkinChargePartnerSame(code, n) &&
+            clashPartnerFileRes(chr->player, Port_SkinChargePartnerFile(code, n)) == chr->partner.res) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The hit sequence of a technique begins: a charge partner that does not take part in it must be gone. */
+void BtlChargePartner_EndForSequence(FxChr *chr) {
+    if (chr->player >= 0 && chr->player < 2 && sRushClass[chr->player] == 0) {
+        BtlClashPartner_End(chr);
+    }
+}
+
+/* A shot that falls on the opponent (fall_from1..3= in the mod.txt): while it is still far away it asks, frame by frame,
+   for the opponent to be held; the technique's action (BtlAct_SuperBeamHandler) does it. */
+static s32 sFallHold[2] = {0, 0};
+
+s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    extern int Port_SkinFallFrom(int code, int n, float *from, float *release);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
+}
+
+void BtlFallShot_Hold(s32 objId) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    if (chr != NULL && chr->player >= 0 && chr->player < 2) {
+        sFallHold[chr->player] = 2; /* (the action may run before or after the effect) */
+    }
+}
+
+s32 BtlFallShot_TakeHold(FxChr *chr) {
+    if (chr->player < 0 || chr->player > 1 || sFallHold[chr->player] <= 0) {
+        return 0;
+    }
+    sFallHold[chr->player]--;
+    return 1;
+}
+
+/* During a throw: the partner's motion and frame are the fighter's. */
+static void clashPartnerFollow(FxChr *chr) {
+    FxObjAnim *own;
+    FxObjAnim *anim;
+    s32 motion;
+
+    if (clashPartnerOn(chr) && sRushClass[chr->player] != 0) {
+        rushPartnerFollow(chr);
+        return;
+    }
+    if (!clashPartnerOn(chr) || sThrowMotion[chr->player] < 0) {
+        return;
+    }
+    switch (BtlAnim_GetId(chr)) {
+    case 0x96:
+        motion = 3;
+        break;
+    case 0x98:
+        motion = 4;
+        break;
+    default:
+        return;
+    }
+    if (motion != sThrowMotion[chr->player]) {
+        BtlClashPartner_Throw(chr, motion);
+        if (!clashPartnerOn(chr)) {
+            return;
+        }
+    }
+    own = &BtlChar_GetObj(chr)->anim;
+    anim = &BtlObj_Get(chr->partner.objId)->anim;
+    anim->frame = own->frame < anim->end ? own->frame : anim->end;
+    anim->prevFrame = own->prevFrame < anim->end ? own->prevFrame : anim->end;
+}
+#endif
+
 /* Destroys the partner object and frees its resource slot. */
 void BtlPartner_Release(FxChr *chr) {
     FxPartner *p = &chr->partner;
 
     if (p->active) {
         BtlObj_Destroy(p->objId);
+#ifdef PORT
+        if (!BtlClashPartner_IsKept(p->res))
+#endif
         BtlRes_Free(p->res);
         p->res = 0;
         p->objId = 0;
@@ -752,6 +1155,9 @@ void BtlPartner_Update(FxChr *chr) {
     FxObj *partner;
     Vec4 *pos;
 
+#ifdef PORT
+    clashPartnerFollow(chr);
+#endif
     if (p->active) {
         obj = BtlChar_GetObj(chr);
         pos = &obj->pos;
@@ -765,6 +1171,13 @@ void BtlPartner_Update(FxChr *chr) {
         BtlObj_UpdateChains(partner);
         BtlObjPose_CalcMatrices(partner);
         partner->flags &= ~0x2000000;
+#ifdef PORT
+        if (chargePartnerIsDouble(chr)) {
+            extern void BtlObj_CopyLook(FxObj *obj, FxObj *src);
+
+            BtlObj_CopyLook(partner, obj);
+        }
+#endif
     }
 }
 

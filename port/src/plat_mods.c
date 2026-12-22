@@ -151,6 +151,10 @@ typedef struct Mod {
     int target;                /* -1: chara */
     int tmpl;                  /* -1: chara */
     char white[40], yellow[40];
+    char costume[4][48];       /* costume1= .. costume4=: its costumes' names in the character select ("" = the usual) */
+    int selectable;            /* selectable=N: only its first N costumes in the character select (0 = all); the
+                                  rest still load (a technique's partner costume), like res(3)'s eligible count */
+    int hidden;                /* hidden=1: not in the character select; only what names it brings it in (partner<n>=) */
     int chip[3];               /* x, y, size in the portrait; size 0: the usual square */
     int artSet;                /* it has a portrait made in the manager (<mod>/portrait_custom.bin) */
     int art[4];                /* where its picture sits in the frame: x, y, width and height in percent */
@@ -161,7 +165,26 @@ typedef struct Mod {
     char warriorFusePartner[3][80]; /* Warrior recipe partner, stock name or mod/folder. */
     uint8_t *chipData;         /* the chip built last (5504 bytes), NULL = none */
     int voice;                 /* (a new fighter) whose voice and sounds it has, -1 its template's */
-    int items[4];              /* (a new fighter) Z-items it always has in a fight */
+    int items[8];              /* (a new fighter) Z-items it always has in a fight (up to 8, the eighth the special) */
+    int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
+    int platesSet[3];
+    int info[3];               /* ai=, dp=, side= (1 hero, 0 villain) + 1: the character-table data, 0 = its template's */
+    char chargePartner[3][64]; /* charge_partner1..3=@Mod[,costume 1..4]: the fighter beside it while technique 1, 2 or the
+                                  ultimate charges and fires */
+    int chargeCostume[3];
+    float transCut[4][13];     /* trans_cut1..4=node,node,node,node,yaw,+,pitch,+,distance,+,seconds,cutFlags,flags: camera cuts
+                                  of the closing of a transformation INTO this fighter, after cut 6 of its 750 */
+    int transCutSet[4];
+    float fireSize[3];         /* charge_fire_size1..3=times: from the shot on, while that partner is there, the fight's camera
+                                  keeps the distance it would for a fighter so many times as tall */
+    float fallFrom[3];         /* fall_from1..3=distance,free: a shot of the 0x19D kind falls from that far above the
+                                  opponent, who stands still until it is `free` away */
+    float fallFree[3];
+    char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
+    int clashCostume;          /* (0..3) */
+    int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
+    char partner[3][64];       /* partner1= .. partner3=@Mod: the fighter the technique of super slot 2..4 brings in */
+    int stats[4], statsSet;    /* (a new fighter) its own BtlMemberParam: health, ki at the start, ?, blast stocks */
     int rank;                  /* (on) its place in enabled.txt: the lower wins where two mods want the same file */
     int charaList[8];          /* every fighter it has files of (more than one: a batch of mods in one folder) */
     int charaCount;
@@ -296,6 +319,7 @@ static int bt3_appearance(int who) {
 
 static const char *root(void);
 static long file_size(const char *path);
+const char *Port_ModVoicePath(const char *rel); /* (mi-version) a new fighter's own voice, below */
 
 #include "gs/game_profile.h"
 #include "zw_crash.h"
@@ -862,14 +886,68 @@ static void read_settings(Mod *m) {
             m->tmpl = atoi(v);
         } else if (strcmp(line, "voice") == 0) {
             m->voice = atoi(v);
+        } else if (strncmp(line, "items", 5) == 0 && line[5] >= '1' && line[5] <= '3' && line[6] == '\0') {
+            int *t = m->plates[line[5] - '1'];
+            m->platesSet[line[5] - '1'] = sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
+                                                 &t[6], &t[7]) > 0;
+        } else if (strncmp(line, "partner", 7) == 0 && line[7] >= '1' && line[7] <= '3' && line[8] == '\0') {
+            snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
+            m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
+        } else if (strncmp(line, "charge_fire_size", 16) == 0 && line[16] >= '1' && line[16] <= '3' && line[17] == '\0') {
+            float f = (float)atof(v);
+            m->fireSize[line[16] - '1'] = f > 1.0f ? (f > 30.0f ? 30.0f : f) : 0.0f;
+        } else if (strncmp(line, "trans_cut", 9) == 0 && line[9] >= '1' && line[9] <= '4' && line[10] == '\0') {
+            float *t = m->transCut[line[9] - '1'];
+            m->transCutSet[line[9] - '1'] =
+                sscanf(v, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6], &t[7],
+                       &t[8], &t[9], &t[10], &t[11], &t[12]) == 13;
+        } else if (strncmp(line, "fall_from", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
+            const char *c = strchr(v, ',');
+            float f = (float)atof(v), r = c != NULL ? (float)atof(c + 1) : 0.0f;
+            int n = line[9] - '1';
+
+            m->fallFrom[n] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
+            m->fallFree[n] = r > 0.0f ? (r > m->fallFrom[n] ? m->fallFrom[n] : r) : 0.0f;
+        } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
+            int n = line[14] - '1';
+            char *c;
+            snprintf(m->chargePartner[n], sizeof(m->chargePartner[n]), "%.63s", v[0] == '@' ? v + 1 : v);
+            c = strrchr(m->chargePartner[n], ',');
+            m->chargeCostume[n] = 0;
+            if (c != NULL) {
+                m->chargeCostume[n] = atoi(c + 1) == 0 ? -1 : (atoi(c + 1) - 1) & 3; /* (0 = the fighter's own costume) */
+                *c = '\0';
+            }
+        } else if (strcmp(line, "clash_partner") == 0) {
+            char *c;
+            snprintf(m->clashPartner, sizeof(m->clashPartner), "%.63s", v[0] == '@' ? v + 1 : v);
+            c = strrchr(m->clashPartner, ',');
+            m->clashCostume = 0;
+            if (c != NULL) {
+                m->clashCostume = (atoi(c + 1) - 1) & 3;
+                *c = '\0';
+            }
+        } else if (strcmp(line, "clash_camera") == 0) {
+            m->clashCamera = atoi(v);
         } else if (strcmp(line, "items") == 0) {
-            sscanf(v, "%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3]);
+            sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &m->items[0], &m->items[1], &m->items[2], &m->items[3], &m->items[4],
+                   &m->items[5], &m->items[6], &m->items[7]);
+        } else if (strcmp(line, "ai") == 0 || strcmp(line, "dp") == 0 || strcmp(line, "side") == 0) {
+            m->info[line[0] == 'a' ? 0 : line[0] == 'd' ? 1 : 2] = atoi(v) + 1;
+        } else if (strcmp(line, "stats") == 0) { /* stats=health,kiStart,unk8,blastStocks (res.unk section 7) */
+            m->statsSet = sscanf(v, "%d,%d,%d,%d", &m->stats[0], &m->stats[1], &m->stats[2], &m->stats[3]) == 4;
         } else if (strcmp(line, "author") == 0) {
             snprintf(m->author, sizeof(m->author), "%s", v);
         } else if (strcmp(line, "version") == 0) {
             snprintf(m->version, sizeof(m->version), "%s", v);
         } else if (strcmp(line, "description") == 0 || strcmp(line, "about") == 0) {
             snprintf(m->about, sizeof(m->about), "%s", v);
+        } else if (strcmp(line, "selectable") == 0) {
+            m->selectable = atoi(v);
+        } else if (strcmp(line, "hidden") == 0) {
+            m->hidden = atoi(v) == 1;
+        } else if (strncmp(line, "costume", 7) == 0 && line[7] >= '1' && line[7] <= '4' && line[8] == '\0') {
+            snprintf(m->costume[line[7] - '1'], sizeof(m->costume[0]), "%s", v);
         } else if (strcmp(line, "white") == 0) {
             snprintf(m->white, sizeof(m->white), "%s", v);
         } else if (strcmp(line, "yellow") == 0) {
@@ -935,14 +1013,75 @@ static void write_settings(const Mod *m) {
     if (m->voice >= 0) {
         fprintf(fp, "voice=%d\n", m->voice);
     }
-    if (m->items[0] || m->items[1] || m->items[2] || m->items[3]) {
-        fprintf(fp, "items=%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3]);
+    if (m->items[0] || m->items[1] || m->items[2] || m->items[3] || m->items[4] || m->items[5] || m->items[6] || m->items[7]) {
+        fprintf(fp, "items=%d,%d,%d,%d,%d,%d,%d,%d\n", m->items[0], m->items[1], m->items[2], m->items[3], m->items[4],
+                m->items[5], m->items[6], m->items[7]);
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->partner[k][0] != '\0') {
+            fprintf(fp, "partner%d=@%s\n", k + 1, m->partner[k]);
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->chargePartner[k][0] != '\0') {
+            fprintf(fp, "charge_partner%d=@%s,%d\n", k + 1, m->chargePartner[k], m->chargeCostume[k] + 1);
+        }
+        if (m->fireSize[k] > 0.0f) {
+            fprintf(fp, "charge_fire_size%d=%g\n", k + 1, m->fireSize[k]);
+        }
+        if (m->fallFrom[k] > 0.0f) {
+            fprintf(fp, "fall_from%d=%g,%g\n", k + 1, m->fallFrom[k], m->fallFree[k]);
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        if (m->transCutSet[k]) {
+            int j;
+            fprintf(fp, "trans_cut%d=", k + 1);
+            for (j = 0; j < 13; j++) {
+                fprintf(fp, j < 12 ? "%g," : "%g\n", m->transCut[k][j]);
+            }
+        }
+    }
+    if (m->clashPartner[0] != '\0') {
+        fprintf(fp, "clash_partner=@%s,%d\n", m->clashPartner, m->clashCostume + 1);
+    }
+    if (m->clashCamera > 0) {
+        fprintf(fp, "clash_camera=%d\n", m->clashCamera);
+    }
+    if (m->selectable > 0) {
+        fprintf(fp, "selectable=%d\n", m->selectable);
+    }
+    if (m->hidden) {
+        fprintf(fp, "hidden=1\n");
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->platesSet[k]) {
+            const int *t = m->plates[k];
+            fprintf(fp, "items%d=%d,%d,%d,%d,%d,%d,%d,%d\n", k + 1, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
+        }
+    }
+    if (m->info[0] > 0) {
+        fprintf(fp, "ai=%d\n", m->info[0] - 1);
+    }
+    if (m->info[1] > 0) {
+        fprintf(fp, "dp=%d\n", m->info[1] - 1);
+    }
+    if (m->info[2] > 0) {
+        fprintf(fp, "side=%d\n", m->info[2] - 1);
+    }
+    if (m->statsSet) {
+        fprintf(fp, "stats=%d,%d,%d,%d\n", m->stats[0], m->stats[1], m->stats[2], m->stats[3]);
     }
     if (m->white[0] != '\0') {
         fprintf(fp, "white=%s\n", m->white);
     }
     if (m->yellow[0] != '\0') {
         fprintf(fp, "yellow=%s\n", m->yellow);
+    }
+    for (k = 0; k < 4; k++) {
+        if (m->costume[k][0] != '\0') {
+            fprintf(fp, "costume%d=%s\n", k + 1, m->costume[k]);
+        }
     }
     if (m->chip[2] > 0) {
         fprintf(fp, "chip=%d,%d,%d\n", m->chip[0], m->chip[1], m->chip[2]);
@@ -1310,6 +1449,15 @@ static void rebuild(void) {
             if (j == sSkinCount) {
                 sSkin[sSkinCount++] = i;
             }
+        }
+    }
+    for (i = 0; i < sModCount; i++) { /* (mi-version) what became of each new fighter, in bt3_log.txt */
+        if (sMod[i].isNew && !editor_scratch(sMod[i].name)) {
+            for (j = 0; j < sSkinCount && sSkin[j] != i; j++) {
+            }
+            fprintf(stderr, "bt4: new fighter '%s': on %d, problem %d, template %d, warrior %d -> %s\n", sMod[i].name,
+                    sMod[i].on, sMod[i].problem, target_of(&sMod[i]), sMod[i].warrior,
+                    j < sSkinCount ? "on the mod grid" : "NOT on the mod grid");
         }
     }
 }
@@ -9019,6 +9167,38 @@ static int skin_as(int skin, int chara) {
     return -1;
 }
 
+/* (mi-version) The lowest skin of the family (fighters tied together by transformations) `skin` belongs to: two skins
+   with the same one are the same fighter for a team. */
+int Port_SkinFamily(int skin) {
+    static uint8_t in[MAX_MODS];
+    int i, k, grew = 1, low = skin;
+
+    if (skin_mod(skin) == NULL) {
+        return skin;
+    }
+    memset(in, 0, sizeof(in));
+    in[sSkin[skin]] = 1;
+    while (grew) {
+        grew = 0;
+        for (i = 0; i < sSkinCount; i++) {
+            for (k = 0; k < 4; k++) {
+                int to = trans_mod(&sMod[sSkin[i]], k);
+
+                if (to >= 0 && in[to] != in[sSkin[i]]) {
+                    in[to] = in[sSkin[i]] = 1;
+                    grew = 1;
+                }
+            }
+        }
+    }
+    for (i = 0; i < sSkinCount; i++) {
+        if (in[sSkin[i]] && i < low) {
+            low = i;
+        }
+    }
+    return low;
+}
+
 int Port_SkinCount(void) {
     extern int Port_TagNetwork(void), PortZw_NetActive(void);
 
@@ -9072,6 +9252,74 @@ int Port_SkinFile(int chara, int code, int kind, int variant) {
 }
 
 /* The character a model file id belongs to (the game derives it from the id). */
+/* A new fighter's own BT4 pack for the battle (bobj_a.c Bt4_CharaPack): kind 0 = <mod>/parametros_750.bin (the
+   750: techniques, skills, cameras), 1 = <mod>/lista_1000.bin (the command list), 2 / 3 = <mod>/labios_1250.bin /
+   labios_1500.bin (the lip tracks of its voice lines, voice set 1 / 2). `id`: its animation file id.
+   Size 0: none (its template's is used). A 750 must have the 3 parts of the game's, a lip pack its 100 tracks. */
+static int skin_pack_path(int id, int kind, char *path, size_t size) {
+    static const char *const kName[4] = {"parametros_750.bin", "lista_1000.bin", "labios_1250.bin", "labios_1500.bin"};
+    Mod *m;
+
+    if (id < SKIN_FILE || kind < 0 || kind > 3) return 0;
+    m = skin_mod((id - SKIN_FILE) / 16);
+    if (m == NULL || !m->isNew || m->warrior) return 0;
+    snprintf(path, size, "%s/%s", m->dir, kName[kind]);
+    return 1;
+}
+
+int Port_SkinCharaPackSize(int id, int kind) {
+    char path[700];
+    long len;
+    uint8_t *d;
+    int ok;
+
+    if (!skin_pack_path(id, kind, path, sizeof(path))) return 0;
+    d = read_all(path, &len);
+    if (d == NULL) return 0;
+    ok = len >= 16 && len < 0x400000;
+    if (ok && kind == 0) {
+        uint32_t n, o[4];
+        memcpy(&n, d, 4);
+        memcpy(o, d + 4, 16);
+        ok = n == 3 && o[0] <= o[1] && o[1] <= o[2] && o[2] <= o[3] && o[3] <= (uint32_t)len && o[2] - o[1] >= 0x3000;
+    }
+    if (ok && kind >= 2) {
+        uint32_t n, a, b, i, count;
+        memcpy(&n, d, 4);
+        ok = n == 100 && len >= 4 + 4 * 101;
+        for (i = 0; ok && i < 100; i++) {
+            memcpy(&a, d + 4 + 4 * i, 4);
+            memcpy(&b, d + 8 + 4 * i, 4);
+            ok = a <= b && b <= (uint32_t)len;
+            if (ok && a != b) { /* "LIPS", 2, keys, 0, {frame, code} x keys */
+                ok = a >= 4 + 4 * 101 && (a & 3) == 0 && b - a >= 20 && memcmp(d + a, "LIPS", 4) == 0;
+                if (ok) {
+                    memcpy(&count, d + a + 8, 4);
+                    ok = count >= 1 && count <= (b - a - 16) / 4;
+                }
+            }
+        }
+    }
+    free(d);
+    return ok ? (int)len : 0;
+}
+
+int Port_SkinCharaPackRead(int id, int kind, void *dst, int size) {
+    char path[700];
+    long len;
+    uint8_t *d;
+
+    if (!skin_pack_path(id, kind, path, sizeof(path))) return 0;
+    d = read_all(path, &len);
+    if (d == NULL || len != size) {
+        free(d);
+        return 0;
+    }
+    memcpy(dst, d, (size_t)size);
+    free(d);
+    return 1;
+}
+
 int Port_CharaOfFile(int id) {
     if (id >= SKIN_FILE) {
         Mod *m = skin_mod((id - SKIN_FILE) / 16);
@@ -9086,14 +9334,59 @@ int Port_CharaOfFile(int id) {
  * whatever of them the three fighters' model files lack is taken from the
  * game's fighters of that scene (fuseAnim: which scene), in copies of their files (<data>/modmgr/cache) served in
  * their place. */
-static const int kMotionDonor[5][3] = { /* the fighter, the partner, the result */
+static const int kMotionDonor[5][3] = { /* the fighter, the partner, the result (of the original roster) */
     {3, 34, 53},  /* 1 Goku (End) & Vegeta (2nd Form): Super Gogeta */
     {46, 44, 48}, /* 2 Goten & Kid Trunks: Gotenks */
     {10, 38, 54}, /* 3 the SSJ4 pair: Gogeta Super Saiyan 4 */
     {3, 34, 51},  /* 4 the Potara: Vegito */
     {-1, -1, -1},
 };
+static void trans_own(int who, PortTrans *t);
 static void trans_get(int who, PortTrans *out);
+
+/* The roster may be reordered (fighters swapped or replaced in their slots): the partner of each scene is taken from
+   the game's own fusion that gives the scene's result (the fighter's model first, then any fighter's), and the fixed
+   table only when none is found. */
+static int sSceneDonor[4][3];
+static int sSceneDonorDone;
+
+static void scene_donors(void) {
+    int s, i, k, j;
+
+    if (sSceneDonorDone) {
+        return;
+    }
+    sSceneDonorDone = 1;
+    for (s = 0; s < 4; s++) {
+        int actor = kMotionDonor[s][0], res = kMotionDonor[s][2], found = 0;
+
+        memcpy(sSceneDonor[s], kMotionDonor[s], sizeof(sSceneDonor[s]));
+        for (i = -1; i < CHARA_COUNT && !found; i++) {
+            int who = i < 0 ? actor : i;
+            PortTrans t;
+
+            if (i == actor) {
+                continue;
+            }
+            trans_own(who, &t);
+            for (k = 0; k < 3 && !found; k++) {
+                int lead = t.fuseLead[k];
+
+                if (t.fuse[k] != res) {
+                    continue;
+                }
+                for (j = 0; j < 4 && lead < 0; j++) {
+                    lead = t.partner[k][j];
+                }
+                if (lead >= 0 && lead < CHARA_COUNT) {
+                    sSceneDonor[s][0] = who;
+                    sSceneDonor[s][1] = lead;
+                    found = 1;
+                }
+            }
+        }
+    }
+}
 static int sMotionDonor[CHARA_COUNT]; /* per fighter of the roster: whose motions it takes, -1 none */
 static int sMotionModDonor[MAX_MODS]; /* per mod (a new fighter) */
 
@@ -9115,6 +9408,7 @@ static void motion_need(void) {
         return;
     }
     sMotionDirty = 0;
+    sSceneDonorDone = 0;
     for (i = 0; i < CHARA_COUNT; i++) {
         sMotionDonor[i] = -1;
     }
@@ -9142,9 +9436,18 @@ static void motion_need(void) {
             for (j = 0; j < 4 && lead < 0; j++) {
                 lead = t.partner[k][j];
             }
-            motion_mark(who, kMotionDonor[set - 1][0]);
-            motion_mark(lead, kMotionDonor[set - 1][1]);
-            motion_mark(t.fuse[k], kMotionDonor[set - 1][2]);
+            scene_donors();
+            {
+                /* Each model carries the motions of ITS side of the scene (Goku/Goten left, Vegeta/Trunks right),
+                   whoever starts the fusion: when the fighter is the game's right-side one, or its partner the
+                   left-side one, the sides are swapped. */
+                int left = sSceneDonor[set - 1][0], right = sSceneDonor[set - 1][1];
+                int swap = who == right || lead == left;
+
+                motion_mark(who, swap ? right : left);
+                motion_mark(lead, swap ? left : right);
+            }
+            motion_mark(t.fuse[k], sSceneDonor[set - 1][2]);
         }
     }
 }
@@ -9273,6 +9576,10 @@ const char *Port_ModRedirect(const char *rel) {
 
     /* (online too: a match is only played between games whose data and mods are the same, Port_ModsFingerprint) */
     ensure();
+    {
+        const char *v = Port_ModVoicePath(rel); /* (mi-version) a new fighter's own voice */
+        if (v != NULL) return v;
+    }
     if (strncmp(rel, "pzs4us1/", 8) == 0 && isdigit((unsigned char)rel[8])) {
         int index = atoi(rel + 8);
         if (index + 1 >= MODEL_FILE && index + 1 < MODEL_FILE + CHARA_COUNT * 10 && (index + 1 - MODEL_FILE) % 10 < 8) {
@@ -10025,6 +10332,16 @@ static void form_skin_keep(uint32_t param, const int *skins, const int *partners
     }
 }
 
+/* (mi-version) No form of the fighter with this parameter block leads to a mod: a model file of the disc was bound to an
+   address a mod's block may have had before. */
+void Port_FormSkinClear(uint32_t param) {
+    FormSkin *form = form_skin_get(param);
+
+    if (form != NULL) {
+        memset(form, 0, sizeof(*form));
+    }
+}
+
 /* The skin transformation (kind 0) / fusion (kind 1) `index` of the fighter with parameter block `param` turns it
    into, -1 none (the plain fighter of its id). */
 int Port_FormSkin(uint32_t param, int kind, int index) {
@@ -10504,6 +10821,14 @@ int Port_ZwHdPath(uint32_t key, char *out, int max) {
                 fclose(fp);
                 return 1;
             }
+        }
+    }
+    { /* the CUSTOM tile's picture (Port_ZwCustomChip): <data>/zw_custom/hd_N.png */
+        char dir[700];
+        snprintf(dir, sizeof(dir), "%s/zw_custom", mods_root());
+        if ((hd_key(dir, 0) >> 4) == (key >> 4)) {
+            snprintf(out, (size_t)max, "%s/hd_%u.png", dir, key & 15);
+            return file_size(out) > 0;
         }
     }
     return 0;
@@ -13400,6 +13725,78 @@ int port_mods_mkdir(const char *path) {
     return make_dir(path);
 }
 
+/* ---- a new fighter's own voice (mi-version) ----
+ * A new fighter whose folder has Voces/Serie 1/000.adx .. 099.adx (the lines of the default voice set), Voces/Serie 2/
+ * (the other set) and Voces/audios 1.unk, audios 2.unk (both sets' banks: grunts, ki charge, the moves' sounds) speaks
+ * with them, whatever is on the disc: Port_SkinVoice gives it a voice "fighter" of its own, OWN_VOICE_FIRST and up,
+ * whose file ids lie past every file of the disc, and Port_ModVoicePath answers them. The game derives the other set
+ * from the same number (+250 fighters), so own numbers come in blocks of 250 followed by a gap of 250:
+ *     skin s -> OWN_VOICE_FIRST + (s / 250) * 500 + s % 250
+ * A line or bank the folder lacks is its voice fighter's (voice=, else its template's) from the disc.
+ * The same numbering as the app's export (app_bt4/voces.py): line = pzs4us0 2 + fighter * 100 + line (Serie 1) or
+ * 25002 + ... (Serie 2); bank = pzs4us0 50002 + fighter (audios 1) or 50252 + fighter (audios 2). */
+#define OWN_VOICE_FIRST 6000
+#define OWN_VOICE_PT0_FIRST 0x10CC0 /* global id of pzs4us0 index 0 */
+#define OWN_VOICE_PT3_FIRST 0x20000 /* global id of pzs4us3 index 0 */
+#define OWN_VOICE_LINES 0x10CC2     /* VOICE_CHARA_BASE (include/sys/adx.h) */
+#define OWN_VOICE_BANKS 0x1D012     /* BTL_FILE_VOICE (include/battle/battle_work.h) */
+
+static int own_voice(const Mod *m) {
+    char path[760];
+    if (m == NULL || !m->isNew) return 0;
+    snprintf(path, sizeof(path), "%s/Voces/audios 1.unk", m->dir);
+    if (file_size(path) > 0) return 1;
+    snprintf(path, sizeof(path), "%s/Voces/Serie 1/000.adx", m->dir);
+    return file_size(path) > 0;
+}
+
+static int own_voice_chara(int skin) {
+    return OWN_VOICE_FIRST + (skin / 250) * 500 + skin % 250;
+}
+
+/* An own voice "fighter" number back to its skin and set (0 the default, 1 the other); -1 none. */
+static int own_voice_skin(int v, int *set) {
+    int r;
+    if (v < OWN_VOICE_FIRST) return -1;
+    r = (v - OWN_VOICE_FIRST) % 500;
+    *set = r >= 250;
+    return (v - OWN_VOICE_FIRST) / 500 * 250 + r % 250;
+}
+
+/* The file of a request for an own voice ("pzs4us0/<bank>" or "pzs4us3/<line>"), NULL when it is not one. */
+const char *Port_ModVoicePath(const char *rel) {
+    static char path[760];
+    int index, skin, set, fallback, id;
+    Mod *m;
+
+    if (strncmp(rel, "pzs4us0/", 8) == 0 && isdigit((unsigned char)rel[8])) {
+        index = atoi(rel + 8);
+        id = index + OWN_VOICE_PT0_FIRST;
+        if (id < OWN_VOICE_BANKS + OWN_VOICE_FIRST) return NULL;
+        ensure();
+        if ((skin = own_voice_skin(id - OWN_VOICE_BANKS, &set)) < 0 || (m = skin_mod(skin)) == NULL) return NULL;
+        snprintf(path, sizeof(path), "%s/Voces/audios %d.unk", m->dir, set + 1);
+        if (file_size(path) > 0) return path;
+        fallback = m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : target_of(m);
+        snprintf(path, sizeof(path), "%s/pzs4us0/%05d.bin", root(), (fallback < 0 ? 0 : fallback) + 50002 + set * 250);
+        return path;
+    }
+    if (strncmp(rel, "pzs4us3/", 8) == 0 && isdigit((unsigned char)rel[8])) {
+        index = atoi(rel + 8);
+        id = index + OWN_VOICE_PT3_FIRST - OWN_VOICE_LINES; /* fighter * 100 + line */
+        if (id < OWN_VOICE_FIRST * 100) return NULL;
+        ensure();
+        if ((skin = own_voice_skin(id / 100, &set)) < 0 || (m = skin_mod(skin)) == NULL) return NULL;
+        snprintf(path, sizeof(path), "%s/Voces/Serie %d/%03d.adx", m->dir, set + 1, id % 100);
+        if (file_size(path) > 0) return path;
+        fallback = m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : target_of(m);
+        snprintf(path, sizeof(path), "%s/pzs4us0/%05d.bin", root(),
+                 2 + set * 25000 + (fallback < 0 ? 0 : fallback) * 100 + id % 100);
+        return path;
+    }
+    return NULL;
+}
+
 /* The fighter a costume code plays as in a fight: whose voice and sounds it has (a new fighter's own choice, else
    the character it is). */
 int Port_SkinVoice(int chara, int code) {
@@ -13410,16 +13807,278 @@ int Port_SkinVoice(int chara, int code) {
     }
     ensure();
     m = skin_mod((code - 8) / 4);
+    if (m != NULL && own_voice(m)) { /* (mi-version) its own voice lines and banks, from its folder */
+        return own_voice_chara((code - 8) / 4);
+    }
     return m != NULL && m->voice >= 0 && m->voice < CHARA_COUNT ? m->voice : chara;
 }
 
+/* A new fighter's own parameter `field` (0 health, 1 ki at the start, 2 ?, 3 blast stocks) by its costume code, or
+   `fallback` (its template's) when the mod has no stats= or the fighter is not a new one (a warrior keeps its own). */
+int Port_SkinParam(int code, int field, int fallback) {
+    Mod *m;
+
+    if (code < 8 || field < 0 || field > 4) {
+        return fallback;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !m->statsSet || m->warrior) {
+        return fallback;
+    }
+    return field == 4 ? 1 : m->stats[field]; /* (4: it has its own stats: its template's balance rule is not added) */
+}
+
+/* A new fighter's character-table data from its mod.txt (field 0: ai=, the AI type without an AI item; 1: dp=, the
+   cost in a team; 2: side=, 1 hero / 0 villain), else `fallback` (its template's). */
+int Port_SkinInfo(int code, int field, int fallback) {
+    Mod *m;
+
+    if (code < 8 || field < 0 || field > 2) {
+        return fallback;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !m->isNew || m->warrior || m->info[field] <= 0) {
+        return fallback;
+    }
+    return m->info[field] - 1;
+}
+
+/* fight_panels.c: a new fighter's own large portrait (its _img.cdbt) for the HUD mods' portraits, so two new
+   fighters on the same template each show their own; 0 for anyone else (FACE_FILE + chara, as before). */
+int Port_SkinPortraitPath(int code, char *out, int size) {
+    Mod *m;
+
+    if (code < 8 || out == NULL || size <= 0) {
+        return 0;
+    }
+    m = skin_mod((code - 8) / 4); /* (no ensure(): read from the fight's thread, the list is made by then) */
+    if (m == NULL || !m->isNew || m->warrior) {
+        return 0;
+    }
+    mod_path(m, 10, out, (size_t)size);
+    return out[0] != '\0';
+}
+
+/* A new fighter's own number for the Lua mods (game.fighters[n].mod_id): 1000000 + FNV-1a of its folder's name
+   (lower case) mod 1000000, the same whatever else is installed, so the configurators keep its settings apart from
+   its template's. -1 for anyone else (a Z Warrior keeps its template's, as before). */
+int Port_SkinModId(int code) {
+    Mod *m;
+    const char *b, *c;
+    uint32_t h = 2166136261u;
+
+    if (code < 8) {
+        return -1;
+    }
+    m = skin_mod((code - 8) / 4); /* (no ensure(): read from the render thread, the list is made by then) */
+    if (m == NULL || !m->isNew || m->warrior) {
+        return -1;
+    }
+    b = strrchr(m->dir, '/');
+    c = strrchr(m->dir, '\\');
+    b = c != NULL && (b == NULL || c > b) ? c : b;
+    for (b = b != NULL ? b + 1 : m->dir; *b != '\0'; b++) {
+        h = (h ^ (uint8_t)tolower((unsigned char)*b)) * 16777619u;
+    }
+    return 1000000 + (int)(h % 1000000u);
+}
+
+/* 1: a costume code's fighter is a new fighter of its own (not a Z Warrior): it does not take its template's
+   customization (the Z-items saved for the template), only its own items= (Port_SkinItems). */
+int Port_SkinOwnItems(int code) {
+    Mod *m;
+
+    if (code < 8) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->isNew && !m->warrior;
+}
+
 /* The Z-items a costume code's fighter always has (4 ids into outAddr, 0 none); how many. */
+/* The partner a new fighter's technique (super slot 2..4) brings in when its mod.txt names one (partner<n>=@Mod):
+   that mod's template and the costume code of its skin, so the battle loads the mod's own model. 0: the
+   technique's own (the table of its parameters). */
+int Port_SkinPartner(int code, int slot, int *chara, int *costume) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8 || slot < 2 || slot > 4) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->partner[slot - 2][0] == '\0') {
+        return 0;
+    }
+    t = mod_by_name(m->partner[slot - 2]);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return 0;
+    }
+    *chara = target_of(&sMod[t]);
+    *costume = 8 + sk * 4;
+    return 1;
+}
+
+/* The fighter that trades the blows of a rush clash for a new fighter (clash_partner=@Mod[,costume]): the model file
+   to load, or -1 for none. */
+int Port_SkinClashPartnerFile(int code) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8) {
+        return -1;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->clashPartner[0] == '\0') {
+        return -1;
+    }
+    t = mod_by_name(m->clashPartner);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return -1;
+    }
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->clashCostume, 0, 0);
+}
+
+/* The fighter that stands beside a new fighter while a technique charges and fires (charge_partner1..3=@Mod[,costume]):
+   the model file to load, or -1 for none. `n` 0, 1 the techniques, 2 the ultimate. */
+int Port_SkinChargePartnerFile(int code, int n) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return -1;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->chargePartner[n][0] == '\0') {
+        return -1;
+    }
+    t = mod_by_name(m->chargePartner[n]);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return -1;
+    }
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + (m->chargeCostume[n] < 0 ? code & 3 : m->chargeCostume[n]), 0, 0);
+}
+
+/* Whether that partner is the fighter's double: charge_partner1..3=@Mod,0 (the fighter's own costume). */
+int Port_SkinChargePartnerSame(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->chargePartner[n][0] != '\0' && m->chargeCostume[n] < 0;
+}
+
+/* Camera cut n (0..3) of a new fighter's trans_cut1..4= into v (13 values, the order of the mod.txt); 0: none. */
+int Port_SkinTransCut(int code, int n, float *v) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 3) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !m->transCutSet[n]) {
+        return 0;
+    }
+    memcpy(v, m->transCut[n], sizeof(m->transCut[n]));
+    return 1;
+}
+
+/* How many times its height the camera takes the fighter for while its charge partner fires (charge_fire_size1..3=), in
+   thousandths; 1000 = as it is. */
+int Port_SkinChargeFireSize(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 1000;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->fireSize[n] > 0.0f ? (int)(m->fireSize[n] * 1000.0f) : 1000;
+}
+
+/* fall_from1..3=: 1 with the distance the shot of technique n (0..2) falls from and the one that frees the opponent. */
+int Port_SkinFallFrom(int code, int n, float *from, float *release) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !(m->fallFrom[n] > 0.0f)) {
+        return 0;
+    }
+    *from = m->fallFrom[n];
+    *release = m->fallFree[n];
+    return 1;
+}
+
+/* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */
+int Port_SkinClashCamera(int code) {
+    const Mod *m;
+    int v;
+
+    if (Port_SkinClashPartnerFile(code) < 0) {
+        return 100;
+    }
+    m = skin_mod((code - 8) / 4);
+    v = m->clashCamera > 0 ? m->clashCamera : 135;
+    return v < 50 ? 50 : v > 300 ? 300 : v;
+}
+
+/* The item-set plate (1..3, 0 = none) of the fighter BattleSetup_SetMember is setting up, from the character
+   select: a new fighter then fights with its items<plate>= (or items= without one). */
+static int sItemPlate;
+void Port_SetItemPlate(int plate) {
+    sItemPlate = plate;
+}
+
+/* The item panel of the character selects (ItemPanel_SetChara): the costume code of the fighter whose plate a side
+   is looking at, set by the select just before; a new fighter's panel shows its own items (items<plate>=). */
+static int sPanelSkin[2];
+void Port_SetPanelSkin(int side, int code) {
+    if (side >= 0 && side < 2) sPanelSkin[side] = code;
+}
+
+int Port_SkinItems(int code, uint32_t outAddr);
+int Port_SkinOwnItems(int code);
+
+/* The items a new fighter shows on item-set plate `plate` of side `side`'s panel (the code set just before is used
+   once): the count, -1 when the side's fighter is not a new fighter of its own. */
+int Port_PanelSkinItems(int side, int plate, int32_t *out) {
+    int code, keep, n;
+
+    if (side < 0 || side >= 2) return -1;
+    code = sPanelSkin[side];
+    sPanelSkin[side] = 0;
+    if (code < 8 || !Port_SkinOwnItems(code)) return -1;
+    keep = sItemPlate;
+    sItemPlate = plate;
+    n = Port_SkinItems(code, (uint32_t)(uintptr_t)out);
+    sItemPlate = keep;
+    return n;
+}
+
 int Port_SkinItems(int code, uint32_t outAddr) {
     int32_t *out = (int32_t *)Port_Ptr(outAddr);
     Mod *m;
+    const int *src;
     int k, n = 0;
 
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 8; k++) { /* (outAddr: 8 ids) */
         out[k] = 0;
     }
     if (code < 8) {
@@ -13427,9 +14086,13 @@ int Port_SkinItems(int code, uint32_t outAddr) {
     }
     ensure();
     m = skin_mod((code - 8) / 4);
-    for (k = 0; m != NULL && k < 4; k++) {
-        out[k] = m->items[k];
-        n += m->items[k] != 0;
+    if (m == NULL) {
+        return 0;
+    }
+    src = sItemPlate >= 1 && sItemPlate <= 3 && m->platesSet[sItemPlate - 1] ? m->plates[sItemPlate - 1] : m->items;
+    for (k = 0; k < 8; k++) {
+        out[k] = src[k];
+        n += src[k] != 0;
     }
     return n;
 }
@@ -15229,6 +15892,16 @@ int Port_SkinIsWarrior(int skin) {
     return m != NULL && m->warrior;
 }
 
+/* Whether skin `skin` stays out of the character select (hidden=1 in its mod.txt: a fighter made only to be a technique's
+   partner). */
+int Port_SkinHidden(int skin) {
+    Mod *m;
+
+    ensure();
+    m = skin_mod(skin);
+    return m != NULL && m->hidden;
+}
+
 /* The fighter skin `skin` counts as (its files' template), -1 none. */
 int Port_SkinChara(int skin) {
     Mod *m;
@@ -15236,6 +15909,42 @@ int Port_SkinChara(int skin) {
     ensure();
     m = skin_mod(skin);
     return m != NULL ? target_of(m) : -1;
+}
+
+/* A skin's costume `number` (1..4) name from its mod.txt (costumeN=), in UTF-8 (a Latin-1 one is converted): 1 = put
+   in `out`, 0 = none (the character select keeps the usual name). */
+int Port_SkinCostumeName(int skin, int number, char *out, int max) {
+    const unsigned char *s;
+    Mod *m;
+    int n = 0, utf8 = 1, i;
+
+    ensure();
+    m = skin_mod(skin);
+    if (m == NULL || number < 1 || number > 4 || m->costume[number - 1][0] == '\0' || max < 4) {
+        return 0;
+    }
+    s = (const unsigned char *)m->costume[number - 1];
+    for (i = 0; s[i] != 0 && utf8; i++) { /* (a valid UTF-8 text: its bytes as they are) */
+        int k = s[i] < 0x80 ? 0 : (s[i] & 0xE0) == 0xC0 ? 1 : (s[i] & 0xF0) == 0xE0 ? 2 : (s[i] & 0xF8) == 0xF0 ? 3 : -1;
+        if (k < 0) {
+            utf8 = 0;
+        }
+        for (; k > 0 && utf8; k--) {
+            if ((s[++i] & 0xC0) != 0x80) {
+                utf8 = 0;
+            }
+        }
+    }
+    for (i = 0; s[i] != 0 && n < max - 3; i++) {
+        if (utf8 || s[i] < 0x80) {
+            out[n++] = (char)s[i];
+        } else {
+            out[n++] = (char)(0xC0 | (s[i] >> 6));
+            out[n++] = (char)(0x80 | (s[i] & 63));
+        }
+    }
+    out[n] = '\0';
+    return 1;
 }
 
 /* The skins a warrior skin powers up into (its transformations: warriors, by name), up to 4; their count. */
@@ -15321,17 +16030,41 @@ int Port_SkinCostumes(int skin) {
             break;
         }
     }
+    if (m->selectable > 0 && m->selectable < k) { /* selectable=N: the others stay for techniques, not the menu */
+        k = m->selectable;
+    }
     return k;
 }
 
 /* Built-in tile, same art for single and team reels. */
 int Port_ZwCustomChip(uint32_t outAddr, int max) {
+    static Mod keep;
+    int got;
+
     ensure();
-    Mod keep = sBrowseMod;
-    memset(&sBrowseMod,0,sizeof sBrowseMod);
-    int got=mod_chip(-2,outAddr,max,2);
+    keep = sBrowseMod;
+    memset(&sBrowseMod, 0, sizeof(sBrowseMod));
+    snprintf(sBrowseMod.dir, sizeof(sBrowseMod.dir), "%s/zw_custom", mods_root());
+    sBrowseMod.chara = -1;
+    /* custom build: without zw_custom/chip_photo.raw, the head of the game's custom-character silhouette (the
+       portrait the tile shows, character 0xA3), not Goku's */
+    sBrowseMod.target = 0xA3;
+    got = Port_ModChip(-2, outAddr, max);
+    if (got >= 5504) {
+        uint8_t *o = (uint8_t *)(uintptr_t)outAddr, *e = o + 0x60 + 0x1080 + 0x60;
+
+        chip_to_reel(o);
+        /* its HD (hd_1.png, tagged by chip_photo) in the reel's shape: hd_8.png, made by the editor app */
+        if (e[csm1(253) * 4 + 3] == 0x01 && e[csm1(253) * 4] == 0x48 && e[csm1(254) * 4 + 3] == 0x02 &&
+            (e[csm1(254) * 4] & 0x0F) == HD_CHIP) {
+            char path[760];
+            snprintf(path, sizeof(path), "%s/hd_%d.png", sBrowseMod.dir, HD_REEL);
+            if (file_size(path) > 0)
+                e[csm1(254) * 4] = (uint8_t)((e[csm1(254) * 4] & 0xF0) | HD_REEL);
+        }
+    }
     free(sBrowseMod.chipData);
-    sBrowseMod=keep;
+    sBrowseMod = keep;
     return got;
 }
 /* ------------------------------------------------------------------------------------------------- online
@@ -15518,7 +16251,10 @@ static uint64_t mods_fingerprint(int baseOnly, int rebuild) {
         h = mods_int(h, m->isNew);
         h = mods_int(h, target_of(m));
         h = mods_int(h, m->voice);
-        for (k = 0; k < 4; ++k) h = mods_int(h, m->items[k]);
+        for (k = 0; k < 8; ++k) h = mods_int(h, m->items[k]);
+        for (k = 0; k < 24; ++k) h = mods_int(h, m->plates[k / 8][k % 8]);
+        h = mods_fnv(h, m->partner, sizeof(m->partner));
+        for (k = 0; k < 3; ++k) h = mods_int(h, m->info[k]);
         h = mods_trans(h, &m->tr);
         h = mods_fnv(h, m->trName, sizeof(m->trName));
         h = mods_fnv(h, m->fuseName, sizeof(m->fuseName));
