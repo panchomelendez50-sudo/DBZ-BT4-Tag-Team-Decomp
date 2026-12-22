@@ -1801,6 +1801,18 @@ void EftRushShot_AddHitRecord(EftKTask *task) {
     default:
         return;
     }
+#ifdef PORT
+    { /* mi-version: a shot that falls on the opponent (fall_from1..3=) starts high above it and goes through whatever is in
+         between: this kind only meets the stage's objects (Kami's lookout), and one of them would end it at once */
+        extern s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release);
+        f32 from;
+        f32 release;
+
+        if (w->mode == 1 && BtlFallShot_Get(w->src->objId, w->src->slot, &from, &release)) {
+            rec->flags |= 0x40; /* EFT_HIT_FLAG_NEVER */
+        }
+    }
+#endif
     EftHit_Add(rec);
 }
 
