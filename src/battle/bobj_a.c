@@ -2636,6 +2636,28 @@ void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
 }
 #endif
 
+#ifdef PORT
+/* A partner that is the fighter's double (charge_partner1..3=@Mod,0): the face, the blink, the lips and the colour mode
+   (the red of a Kaioken-like skill or technique) of `src`. */
+void BtlObj_CopyLook(BObj *obj, BObj *src) {
+    const u32 bits = BOBJ_FLAG_COLOR_MASK | BOBJ_FLAG_EYE_FORCED;
+    s32 i;
+
+    obj->state.flags = (obj->state.flags & ~bits) | (src->state.flags & bits);
+    obj->state.modeBits = src->state.modeBits;
+    for (i = 0; i < 5; i++) {
+        obj->state.preset[i] = src->state.preset[i];
+    }
+    if (obj->face != NULL && src->face != NULL) {
+        BObjFace face = *src->face;
+
+        face.link = obj->face->link;
+        face.flags = obj->face->flags & src->face->flags;
+        *obj->face = face;
+    }
+}
+#endif
+
 /* Returns the mouth shape in use minus one, or -1 (no face, mouth closed, or the model lacks that set). */
 s32 BtlObj_GetSubState(BObj *obj) {
     BObjFace *face;

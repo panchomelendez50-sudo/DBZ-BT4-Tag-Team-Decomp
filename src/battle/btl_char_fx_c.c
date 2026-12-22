@@ -1041,6 +1041,25 @@ f32 BtlChargePartner_CameraSize(FxChr *chr) {
     return clashPartnerOn(chr) ? sFireSize[chr->player] / 1000.0f : 1.0f;
 }
 
+/* Whether the partner now with the fighter is its double: a charge partner in the fighter's own costume. */
+static s32 chargePartnerIsDouble(FxChr *chr) {
+    extern int Port_SkinChargePartnerFile(int code, int n), Port_SkinChargePartnerSame(int code, int n);
+    s32 code;
+    s32 n;
+
+    if (!clashPartnerOn(chr)) {
+        return 0;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    for (n = 0; n < 3; n++) {
+        if (Port_SkinChargePartnerSame(code, n) &&
+            clashPartnerFileRes(chr->player, Port_SkinChargePartnerFile(code, n)) == chr->partner.res) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* During a throw: the partner's motion and frame are the fighter's. */
 static void clashPartnerFollow(FxChr *chr) {
     FxObjAnim *own;
@@ -1116,6 +1135,13 @@ void BtlPartner_Update(FxChr *chr) {
         BtlObj_UpdateChains(partner);
         BtlObjPose_CalcMatrices(partner);
         partner->flags &= ~0x2000000;
+#ifdef PORT
+        if (chargePartnerIsDouble(chr)) {
+            extern void BtlObj_CopyLook(FxObj *obj, FxObj *src);
+
+            BtlObj_CopyLook(partner, obj);
+        }
+#endif
     }
 }
 

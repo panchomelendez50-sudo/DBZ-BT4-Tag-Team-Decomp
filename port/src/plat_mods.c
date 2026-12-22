@@ -13885,6 +13885,18 @@ int Port_SkinChargePartnerFile(int code, int n) {
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + (m->chargeCostume[n] < 0 ? code & 3 : m->chargeCostume[n]), 0, 0);
 }
 
+/* Whether that partner is the fighter's double: charge_partner1..3=@Mod,0 (the fighter's own costume). */
+int Port_SkinChargePartnerSame(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->chargePartner[n][0] != '\0' && m->chargeCostume[n] < 0;
+}
+
 /* Camera cut n (0..3) of a new fighter's trans_cut1..4= into v (13 values, the order of the mod.txt); 0: none. */
 int Port_SkinTransCut(int code, int n, float *v) {
     Mod *m;
