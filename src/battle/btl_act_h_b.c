@@ -851,6 +851,17 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
                 ChrCam_AddShake(chr, 5.0f, 0.4f);
                 BtlChar_Vibrate(chr, 1.0f, 0.5f);
             }
+#ifdef PORT
+            /* mi-version: more camera cuts of the new form after cut 6 (trans_cut1..4= in its mod.txt), one after another */
+            else if (!BtlAnim_IsNew(chr) && !ChrCam_IsCutActive(chr)) {
+                extern s32 ChrCam_HasTransCut(void *chr, s32 n);
+
+                if (ChrCam_HasTransCut(chr, chr->work[2])) {
+                    ChrCam_RequestCut(chr, 2, chr->work[2]);
+                    chr->work[2]++;
+                }
+            }
+#endif
             if (BtlAnim_Advance(chr, 0)) {
                 chr->work[1] = 1;
                 BtlEvent_Raise(chr->player, 0x5A);

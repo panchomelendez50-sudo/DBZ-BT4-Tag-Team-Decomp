@@ -171,6 +171,9 @@ typedef struct Mod {
     char chargePartner[3][64]; /* charge_partner1..3=@Mod[,costume 1..4]: the fighter beside it while technique 1, 2 or the
                                   ultimate charges and fires */
     int chargeCostume[3];
+    float transCut[4][13];     /* trans_cut1..4=node,node,node,node,yaw,+,pitch,+,distance,+,seconds,cutFlags,flags: camera cuts
+                                  of the closing of a transformation INTO this fighter, after cut 6 of its 750 */
+    int transCutSet[4];
     float fireSize[3];         /* charge_fire_size1..3=times: from the shot on, while that partner is there, the fight's camera
                                   keeps the distance it would for a fighter so many times as tall */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
@@ -889,6 +892,11 @@ static void read_settings(Mod *m) {
         } else if (strncmp(line, "charge_fire_size", 16) == 0 && line[16] >= '1' && line[16] <= '3' && line[17] == '\0') {
             float f = (float)atof(v);
             m->fireSize[line[16] - '1'] = f > 1.0f ? (f > 30.0f ? 30.0f : f) : 0.0f;
+        } else if (strncmp(line, "trans_cut", 9) == 0 && line[9] >= '1' && line[9] <= '4' && line[10] == '\0') {
+            float *t = m->transCut[line[9] - '1'];
+            m->transCutSet[line[9] - '1'] =
+                sscanf(v, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6], &t[7],
+                       &t[8], &t[9], &t[10], &t[11], &t[12]) == 13;
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
             int n = line[14] - '1';
             char *c;
@@ -1009,6 +1017,15 @@ static void write_settings(const Mod *m) {
         }
         if (m->fireSize[k] > 0.0f) {
             fprintf(fp, "charge_fire_size%d=%g\n", k + 1, m->fireSize[k]);
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        if (m->transCutSet[k]) {
+            int j;
+            fprintf(fp, "trans_cut%d=", k + 1);
+            for (j = 0; j < 13; j++) {
+                fprintf(fp, j < 12 ? "%g," : "%g\n", m->transCut[k][j]);
+            }
         }
     }
     if (m->clashPartner[0] != '\0') {
@@ -13866,6 +13883,22 @@ int Port_SkinChargePartnerFile(int code, int n) {
         return -1;
     }
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + (m->chargeCostume[n] < 0 ? code & 3 : m->chargeCostume[n]), 0, 0);
+}
+
+/* Camera cut n (0..3) of a new fighter's trans_cut1..4= into v (13 values, the order of the mod.txt); 0: none. */
+int Port_SkinTransCut(int code, int n, float *v) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 3) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !m->transCutSet[n]) {
+        return 0;
+    }
+    memcpy(v, m->transCut[n], sizeof(m->transCut[n]));
+    return 1;
 }
 
 /* How many times its height the camera takes the fighter for while its charge partner fires (charge_fire_size1..3=), in

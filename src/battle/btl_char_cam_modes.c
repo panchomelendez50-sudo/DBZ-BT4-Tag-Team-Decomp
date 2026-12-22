@@ -762,6 +762,41 @@ void ChrCam_RequestCut(ChrCamChr *chr, s32 table, s32 index) {
     BtlChar_SetFlag(chr, 0xDB);
 }
 
+#ifdef PORT
+/* mi-version: table 2 = the cuts of the fighter's mod.txt (trans_cut1..4=). */
+static ChrCamCutDef sTransCut[2];
+
+static s32 transCut(ChrCamChr *chr, s32 n, ChrCamCutDef *out) {
+    extern s32 *BtlMember_GetActive(void *chr);
+    extern int Port_SkinTransCut(int code, int n, float *v);
+    float v[13];
+
+    if (chr->side < 0 || chr->side > 1 || !Port_SkinTransCut(BtlMember_GetActive(chr)[1] /* costume code */, n, v)) {
+        return 0;
+    }
+    if (out != NULL) {
+        out->nodeA = (u8)v[0];
+        out->nodeA2 = (u8)v[1];
+        out->nodeC = (u8)v[2];
+        out->nodeC2 = (u8)v[3];
+        out->yaw = v[4];
+        out->yawDelta = v[5];
+        out->pitch = v[6];
+        out->pitchDelta = v[7];
+        out->dist = v[8];
+        out->distDelta = v[9];
+        out->seconds = v[10];
+        out->cutFlags = (u16)v[11];
+        out->flags = (u16)v[12];
+    }
+    return 1;
+}
+
+s32 ChrCam_HasTransCut(void *chr, s32 n) {
+    return transCut((ChrCamChr *)chr, n, NULL);
+}
+#endif
+
 /* Starts the cut asked for with ChrCam_RequestCut from its table entry. */
 void ChrCam_StartCut(ChrCamChr *chr) {
     Vec4 vecA;
@@ -810,6 +845,13 @@ void ChrCam_StartCut(ChrCamChr *chr) {
         case 1:
             def = &gBtlChars->cutDefs[chr->cut.unk4];
             break;
+#ifdef PORT
+        case 2:
+            if (transCut(chr, chr->cut.unk4, &sTransCut[chr->side & 1])) {
+                def = &sTransCut[chr->side & 1];
+            }
+            break;
+#endif
     }
     if (def == NULL) {
         return;
