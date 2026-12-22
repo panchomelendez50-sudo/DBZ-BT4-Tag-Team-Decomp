@@ -607,6 +607,8 @@ void BtlSuper_Finish(BtlSuperChr *chr, s32 cls) {
 extern void BtlChargePartner_Play(BtlSuperChr *chr, s32 cls, s32 motion); /* mi-version: charge_partner1..3= of a new fighter */
 extern void BtlClashPartner_Step(BtlSuperChr *chr, s32 loop);
 extern void BtlClashPartner_End(BtlSuperChr *chr);
+extern s32 BtlChargePartner_HasFireCut(BtlSuperChr *chr, s32 cls);
+extern void ChrCam_EndFireCut(BtlSuperChr *chr);
 #else
 #define BtlChargePartner_Play(chr, cls, motion)
 #define BtlClashPartner_Step(chr, loop)
@@ -703,6 +705,11 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
             if (BtlAnim_IsNew(chr)) {
                 BtlChargePartner_Play(chr, cls, 1);
                 ChrCam_EndCut(chr);
+#ifdef PORT
+                if (BtlChargePartner_HasFireCut(chr, cls)) {
+                    ChrCam_RequestCut(chr, 2, cls - 2);
+                }
+#endif
                 if (flagsB & 0x2000) {
                     if (!TagBattle_Active()) {
                         BtlMember_Damage(chr, BtlMember_GetActiveGauge(chr)->health - 1, 0x5B);
@@ -781,6 +788,9 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
     }
     if (phase == 3) {
         BtlClashPartner_End(chr);
+#ifdef PORT
+        ChrCam_EndFireCut(chr);
+#endif
         BtlSuper_Leave(chr, cls);
     }
 }

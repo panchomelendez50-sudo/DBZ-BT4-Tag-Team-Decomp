@@ -952,6 +952,14 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     }
 }
 
+/* The camera cut from the shot on (charge_fire_cut1..3=), while the partner is there; 0 none: the fight's camera. */
+s32 BtlChargePartner_HasFireCut(FxChr *chr, s32 cls) {
+    extern int Port_SkinChargeFireCut(int code, int n, float *out);
+    float cut[7];
+
+    return clashPartnerOn(chr) && Port_SkinChargeFireCut(BtlMember_GetActive(chr)[1], cls - 2, cut);
+}
+
 /* During a throw: the partner's motion and frame are the fighter's. */
 static void clashPartnerFollow(FxChr *chr) {
     FxObjAnim *own;
