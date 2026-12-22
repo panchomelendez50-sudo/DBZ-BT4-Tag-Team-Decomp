@@ -135,6 +135,9 @@ extern s32 BtlChar_ClearFlagRet(Chr *chr, s32 n) __asm__("BtlChar_ClearFlag");
 extern void BtlCharApi_GetNodePos(s32 objId, s32 node, Vec4 *out);
 extern void BtlCharApi_CalcAimDir(s32 objId, s32 node, Vec4 *pos, Vec4 *out, f32 min, f32 max);
 extern s32 BtlKiBlast_GetKiCost(Chr *chr);
+#ifdef PORT
+extern s32 BtlKiBlast_GetFlags(Chr *chr);
+#endif
 extern s32 BtlKiBlast_GetHitsOf(Chr *chr, s32 n);
 extern u32 BtlParam_GetFlags(Chr *chr);
 extern s32 BtlParam_GetUnk0(Chr *chr);
@@ -1534,6 +1537,9 @@ s32 BtlAct_ChargedKiBlastHandler(Chr *chr, s32 phase) {
         BtlAnim_Play(chr, 0x7B, 0.15f);
         chr->unkDF0 = BtlAct_PlaySubAnim(chr, 0x7D);
         BtlChar_SetFxBit(chr, 0x17);
+#ifdef PORT
+        if (!(BtlKiBlast_GetFlags(chr) & 0x200)) /* thrown weapon: no energy charge sound */
+#endif
         BtlCharSnd_PlayCommon(chr, 0x2E);
         chr->unkDE0++;
         chr->unkDE4 = 0x1E;
@@ -1729,6 +1735,9 @@ s32 BtlAct_DashChargedKiBlastHandler(Chr *chr, s32 phase) {
         BtlAnim_Play(chr, anim, 0.15f);
         chr->unkDF0 = BtlAct_PlaySubAnim(chr, anim + 2);
         BtlChar_SetFxBit(chr, 0x17);
+#ifdef PORT
+        if (!(BtlKiBlast_GetFlags(chr) & 0x200)) /* thrown weapon: no energy charge sound */
+#endif
         BtlCharSnd_PlayCommon(chr, 0x2E);
         chr->unkDE0++;
         chr->unkDE4 = 0x1E;

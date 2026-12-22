@@ -1497,6 +1497,11 @@ void BtlFx_FireKiBlast(FxChr *chr) {
                 EftKiBlast_Fire(&arg);
             }
         }
+#ifdef PORT
+        if (BtlKiBlast_GetFlags(chr) & 0x200) { /* thrown weapon: the sound of a thrown object */
+            BtlCharSnd_PlayCommon(chr, 1);
+        } else
+#endif
         switch (arg.type) {
         case 2:
         case 3:
