@@ -1060,6 +1060,42 @@ static s32 chargePartnerIsDouble(FxChr *chr) {
     return 0;
 }
 
+/* The hit sequence of a technique begins: a charge partner that does not take part in it must be gone. */
+void BtlChargePartner_EndForSequence(FxChr *chr) {
+    if (chr->player >= 0 && chr->player < 2 && sRushClass[chr->player] == 0) {
+        BtlClashPartner_End(chr);
+    }
+}
+
+/* A shot that falls on the opponent (fall_from1..3= in the mod.txt): while it is still far away it asks, frame by frame,
+   for the opponent to be held; the technique's action (BtlAct_SuperBeamHandler) does it. */
+static s32 sFallHold[2] = {0, 0};
+
+s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    extern int Port_SkinFallFrom(int code, int n, float *from, float *release);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
+}
+
+void BtlFallShot_Hold(s32 objId) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    if (chr != NULL && chr->player >= 0 && chr->player < 2) {
+        sFallHold[chr->player] = 2; /* (the action may run before or after the effect) */
+    }
+}
+
+s32 BtlFallShot_TakeHold(FxChr *chr) {
+    if (chr->player < 0 || chr->player > 1 || sFallHold[chr->player] <= 0) {
+        return 0;
+    }
+    sFallHold[chr->player]--;
+    return 1;
+}
+
 /* During a throw: the partner's motion and frame are the fighter's. */
 static void clashPartnerFollow(FxChr *chr) {
     FxObjAnim *own;

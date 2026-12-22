@@ -176,6 +176,9 @@ typedef struct Mod {
     int transCutSet[4];
     float fireSize[3];         /* charge_fire_size1..3=times: from the shot on, while that partner is there, the fight's camera
                                   keeps the distance it would for a fighter so many times as tall */
+    float fallFrom[3];         /* fall_from1..3=distance,free: a shot of the 0x19D kind falls from that far above the
+                                  opponent, who stands still until it is `free` away */
+    float fallFree[3];
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -897,6 +900,13 @@ static void read_settings(Mod *m) {
             m->transCutSet[line[9] - '1'] =
                 sscanf(v, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6], &t[7],
                        &t[8], &t[9], &t[10], &t[11], &t[12]) == 13;
+        } else if (strncmp(line, "fall_from", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
+            const char *c = strchr(v, ',');
+            float f = (float)atof(v), r = c != NULL ? (float)atof(c + 1) : 0.0f;
+            int n = line[9] - '1';
+
+            m->fallFrom[n] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
+            m->fallFree[n] = r > 0.0f ? (r > m->fallFrom[n] ? m->fallFrom[n] : r) : 0.0f;
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
             int n = line[14] - '1';
             char *c;
@@ -1017,6 +1027,9 @@ static void write_settings(const Mod *m) {
         }
         if (m->fireSize[k] > 0.0f) {
             fprintf(fp, "charge_fire_size%d=%g\n", k + 1, m->fireSize[k]);
+        }
+        if (m->fallFrom[k] > 0.0f) {
+            fprintf(fp, "fall_from%d=%g,%g\n", k + 1, m->fallFrom[k], m->fallFree[k]);
         }
     }
     for (k = 0; k < 4; k++) {
@@ -13924,6 +13937,23 @@ int Port_SkinChargeFireSize(int code, int n) {
     ensure();
     m = skin_mod((code - 8) / 4);
     return m != NULL && m->fireSize[n] > 0.0f ? (int)(m->fireSize[n] * 1000.0f) : 1000;
+}
+
+/* fall_from1..3=: 1 with the distance the shot of technique n (0..2) falls from and the one that frees the opponent. */
+int Port_SkinFallFrom(int code, int n, float *from, float *release) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !(m->fallFrom[n] > 0.0f)) {
+        return 0;
+    }
+    *from = m->fallFrom[n];
+    *release = m->fallFree[n];
+    return 1;
 }
 
 /* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */

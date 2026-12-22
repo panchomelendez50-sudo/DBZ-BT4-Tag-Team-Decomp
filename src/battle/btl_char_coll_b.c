@@ -1361,12 +1361,14 @@ s32 BtlColl_TryDeflect(s32 objId, BtlCollHit *hit) {
     }
     if (BtlChar_TestFlag(chr, 0x41)) {
         if (chr->unk1074 > 0) {
-            if (!(BtlParam_GetFlags(chr) & 2)) {
+            /* (a fighter that absorbs blasts knocks a thrown weapon away as the others do) */
+            if (!(BtlParam_GetFlags(chr) & 2) || (BtlKiBlast_GetFlagsOfHit(hit) & 0x100)) {
                 perfect = 1;
             }
         }
     }
-    if (!perfect) {
+    /* (also one that is already absorbing, flag 0x54: a thrown weapon bounces off) */
+    if (!perfect && !(BtlChar_TestFlag(chr, 0x54) && (BtlKiBlast_GetFlagsOfHit(hit) & 0x100))) {
         switch (hit->atk->kind) {
         case 0:
         case 4:
@@ -1474,6 +1476,9 @@ s32 BtlColl_TryAbsorb(s32 objId, BtlCollHit *hit) {
     }
     if (hit->unk54 == 1) {
         return 0;
+    }
+    if (hit->type == BTL_HIT_BLAST && hit->atk != NULL && (BtlKiBlast_GetFlagsOfHit(hit) & 0x100)) {
+        return 0; /* a thrown weapon has no energy to absorb */
     }
     if (!BtlChar_TestFlag(chr, 0x54)) {
         if (BtlChar_TestFlag(chr, 0x41)) {

@@ -2313,6 +2313,77 @@ void EftRushShot_Term(EftTask *task) {
     }
 }
 
+#ifdef PORT
+/* mi-version: a shot that falls on the opponent (fall_from1..3=): it starts at a fixed distance above the opponent, a
+   little towards the fighter, aimed straight at it. Returns 0 (a common shot) without the setting or without lock-on. */
+extern s32 BtlCharApi_IsLockedOn(s32 objId);
+
+static s32 rushShotFall(EftRushShotWork *w, EftTechArg *arg, f32 *release) {
+    extern s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release);
+    f32 from;
+
+    return w->type == 1 && BtlFallShot_Get(arg->objId, arg->slot, &from, release) ? (s32)from : 0;
+}
+
+static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
+    Vec4 target;
+    Vec4 own;
+    f32 x;
+    f32 z;
+    f32 len;
+    s32 i;
+
+    if (BtlCharApi_IsLockedOn(arg->objId)) {
+        BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &target);
+        BtlCharApi_GetNodePos(arg->objId, 0x11, &own);
+        x = own.x - target.x;
+        z = own.z - target.z;
+        len = sqrtf(x * x + z * z);
+        if (len < 0.01f) {
+            x = 0.0f;
+            z = 0.0f;
+        } else {
+            x /= len;
+            z /= len;
+        }
+        w->pos.x = target.x + x * from * 0.3f;
+        w->pos.y = target.y - from * 0.954f;
+        w->pos.z = target.z + z * from * 0.3f;
+        w->pos.w = 1.0f;
+        Vec4_Copy(&w->start, &w->pos);
+        Vec3_Sub(&w->dir, &target, &w->pos);
+        len = sqrtf(w->dir.x * w->dir.x + w->dir.y * w->dir.y + w->dir.z * w->dir.z);
+        Vec3_Scale(&w->dir, &w->dir, 1.0f / len);
+        w->dir.w = 1.0f;
+        for (i = 0; i < ((EftRushShot *)w)->count; i++) { /* the models it carries start there too */
+            Vec4_Copy(&((EftRushShot *)w)->objs[i].center, &w->pos);
+        }
+    }
+    Vec4_Copy(&w->prev, &w->pos); /* (not from the fighter's chest: a roof over the fighter would stop it) */
+}
+
+#define EFT_RUSHSHOT_FALL_FREE 0x400000 /* it has been near: the opponent is not held again (it may dodge and get away) */
+
+/* The opponent is held until the shot is `release` away from it for the first time. */
+static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
+    extern void BtlFallShot_Hold(s32 objId);
+    Vec4 d;
+
+    if (!(w->flags & EFT_RUSHSHOT_FIRED) ||
+        (w->flags & (EFT_RUSHSHOT_FALL_FREE | EFT_RUSHSHOT_END | EFT_RUSHSHOT_ENDED | EFT_RUSHSHOT_CONNECTED | EFT_RUSHSHOT_HIT_MOVED)) ||
+        !BtlCharApi_IsLockedOn(arg->objId)) {
+        return;
+    }
+    BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &d);
+    Vec3_Sub(&d, &d, &w->pos);
+    if (sqrtf(d.x * d.x + d.y * d.y + d.z * d.z) > release) {
+        BtlFallShot_Hold(arg->objId);
+    } else {
+        w->flags |= EFT_RUSHSHOT_FALL_FREE;
+    }
+}
+#endif
+
 /* Update callback. */
 void EftRushShot_Update(EftTask *task) {
     s32 advance = 0;
@@ -2356,6 +2427,16 @@ void EftRushShot_Update(EftTask *task) {
                     Vec4_Copy(&w->pos, &w->start);
                     BtlCharApi_GetNodePos(arg->objId, 0x11, &w->prev);
                     EftAim_GetDirKeep(arg, &w->dir, &w->pos, arg->objId);
+#ifdef PORT
+                    {
+                        f32 release;
+                        s32 from = rushShotFall(w, arg, &release);
+
+                        if (from > 0) {
+                            rushShotFallStart(w, arg, from);
+                        }
+                    }
+#endif
                     Vec3_Scale(&w->vel, &w->dir, w->speed);
                     task->step = 1;
                     w->flags |= EFT_RUSHSHOT_FLIGHT;
@@ -2389,6 +2470,15 @@ void EftRushShot_Update(EftTask *task) {
                 break;
         }
     }
+#ifdef PORT
+    {
+        f32 release;
+
+        if (rushShotFall(w, arg, &release) > 0) {
+            rushShotFallHold(w, arg, release);
+        }
+    }
+#endif
     EftRushShot_UpdateAttached(task);
     if (EftShot_TestBits(arg->objId, 0x400)) {
         if (!(w->flags & EFT_RUSHSHOT_ENDED)) {

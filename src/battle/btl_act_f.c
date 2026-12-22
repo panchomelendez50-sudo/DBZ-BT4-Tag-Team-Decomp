@@ -757,6 +757,18 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
         BtlChar_SetFxBit(chr, 0x10);
         BtlSuper_SetFiringFlags(chr);
+#ifdef PORT
+        { /* mi-version: fall_from1..3=: the opponent stands still until the falling shot is near */
+            extern s32 BtlFallShot_TakeHold(BtlSuperChr *chr);
+
+            if (BtlFallShot_TakeHold(chr)) {
+                BtlSuper_RequestHitStop(chr, 1);
+                if (!TagBattle_Active()) {
+                    BtlChar_SetFlag(chr, 0x125);
+                }
+            }
+        }
+#endif
         if (BtlInput_TestAction(chr, 0x6F, 1)) {
             BtlChar_SetHeldFlag(chr, 0x9E);
             BtlChar_SetHeldFlag(chr, 0x9D);
@@ -2266,6 +2278,12 @@ void BtlAct_SuperRushSequenceHandler(ActGChr *chr, s32 phase) {
             chr->work[0] |= 4;
         }
         if (chr->work[0] & 1) {
+#ifdef PORT
+            {
+                extern void BtlChargePartner_EndForSequence(ActGChr *chr);
+                BtlChargePartner_EndForSequence(chr);
+            }
+#endif
             BtlSuper_SetupRushDamage(chr, slot, 0);
             switch (BtlAct_GetPrev(chr)) {
                 case 0x11B:
