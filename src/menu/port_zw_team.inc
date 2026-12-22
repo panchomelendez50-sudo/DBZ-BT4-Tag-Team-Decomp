@@ -31,13 +31,15 @@ static s32 sZwRow[2], sZwCol[2], sZwPick[2];
 static s32 sZwFamily[PORT_ZW_MAX];  /* by skin: the lowest skin of its family of transformations */
 static s32 sZwChipCode[2][2][7];    /* the costume code behind each of the reel's chips (0 one of the game's) */
 
-/* (mi-version) The reel ends with a random entry (offline): it draws from the game's fighters and the custom ones. */
-static s32 sZwRandom[2]; /* it is what the side chose (its capsules and costume next) */
+/* (mi-version) The reel ends with two random entries (offline): one draws from the game's fighters and the custom ones,
+   the next from the custom ones alone. */
+static s32 sZwRandom[2]; /* the one the side chose, 1 or 2 (its capsules and costume next), 0 neither */
+static u16 sZwRandomName[2][24];
 
 static s32 PortZw_ReelCount(void) {
     extern int Port_NetSession(void), Port_TagNetwork(void);
 
-    return sZwCount > 0 && !Port_NetSession() && !Port_TagNetwork() && !sTagSelectActive ? sZwCount + 1 : sZwCount;
+    return sZwCount > 0 && !Port_NetSession() && !Port_TagNetwork() && !sTagSelectActive ? sZwCount + 2 : sZwCount;
 }
 
 static void PortZw_ChipCode(s32 side, s32 i, s32 code) {
@@ -173,6 +175,9 @@ static void PortZw_SetChips(s32 side, s32 forms) {
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         t = skin >= 0 ? PortZw_ChipTex(skin) : NULL;
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
+        if (skin < 0 && !forms && sZwRow[side] * 7 + i == sZwCount + 1 && id == TS_RANDOM && sZwChip[PORT_ZW_MAX] != NULL) {
+            t = ((MTexRes *)sZwChip[PORT_ZW_MAX])->tex; /* (the custom ones' random: the CUSTOM tile's picture) */
+        }
         if (skin >= 0 && t == NULL) {
             res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, TS_CUSTOM + 1);
         }
@@ -189,7 +194,7 @@ static void PortZw_Hover(s32 side, s32 forms) {
     if (at >= PortZw_ReelCount()) {
         return;
     }
-    if (at >= sZwCount) { /* (the random entry) */
+    if (at >= sZwCount) { /* (a random entry) */
         sTeamSkin[side] = 0;
         gTeamSel->side[side]->chara = TS_RANDOM;
         TeamSel_RequestFace(side);
@@ -230,7 +235,7 @@ static s32 PortZw_RollRandom(s32 side) {
     extern int Port_RosterRoll(int count);
     TsMember *m = &gTeamSel->side[side]->member[gTeamSel->side[side]->cur];
     s32 i, k, pick, mods = 0;
-    s32 stock = ChrGrid_RandomCount(gTeamSel->cells[side], gTeamSel->masterCount[side], side, TeamSel_RandomEligible);
+    s32 stock = sZwRandom[side] == 2 ? 0 : ChrGrid_RandomCount(gTeamSel->cells[side], gTeamSel->masterCount[side], side, TeamSel_RandomEligible);
 
     for (i = 0; i < sZwCount; i++) {
         for (k = 0; k < sZwForms[i]; k++) {
@@ -281,6 +286,28 @@ static void PortZw_GridChoose(s32 side,s32 at) {
         gTeamSel->colorCount[side]=Port_SkinCostumes(skin);gTeamSel->side[side]->member[gTeamSel->side[side]->cur].color=0;
         gTeamSel->side[side]->state=TEAMSEL_ST_PLATE;Snd_PlaySe(1,1);
     }
+}
+
+/* Whether what a side looks at (or chose) is the random entry of the custom characters, and its name lines. */
+static s32 PortZw_OnModsRandom(s32 side) {
+    return sZwRandom[side] == 2 || (gTeamSel->side[side]->state == PORT_ST_ZW && PortZw_ReelCount() > sZwCount + 1 &&
+                                    sZwRow[side] * 7 + sZwCol[side] == sZwCount + 1);
+}
+
+static u16 *PortZw_ModsRandomName(s32 which) {
+    static char *say[2] = {"Random", "Custom Characters"};
+    u16 *dst = sZwRandomName[which & 1];
+    char *src = say[which & 1];
+    s32 n = 0;
+
+    if (gTeamSel->nameText != NULL && *(u16 *)MPACK_AT(gTeamSel->nameText, 1) == 0xFEFF) {
+        dst[n++] = 0xFEFF;
+    }
+    for (; *src != 0 && n < 23; src++) {
+        dst[n++] = (u8)*src;
+    }
+    dst[n] = 0;
+    return dst;
 }
 
 /* The number of custom characters in a row of the reel. */

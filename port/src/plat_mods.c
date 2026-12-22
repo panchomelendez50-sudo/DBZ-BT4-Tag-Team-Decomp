@@ -168,6 +168,9 @@ typedef struct Mod {
     int plates[3][8];          /* items1= .. items3=: its Z-items for the item-set plates 1..3 of the character select */
     int platesSet[3];
     int info[3];               /* ai=, dp=, side= (1 hero, 0 villain) + 1: the character-table data, 0 = its template's */
+    char chargePartner[3][64]; /* charge_partner1..3=@Mod[,costume 1..4]: the fighter beside it while technique 1, 2 or the
+                                  ultimate charges and fires */
+    int chargeCostume[3];
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -881,6 +884,16 @@ static void read_settings(Mod *m) {
         } else if (strncmp(line, "partner", 7) == 0 && line[7] >= '1' && line[7] <= '3' && line[8] == '\0') {
             snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
             m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
+        } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
+            int n = line[14] - '1';
+            char *c;
+            snprintf(m->chargePartner[n], sizeof(m->chargePartner[n]), "%.63s", v[0] == '@' ? v + 1 : v);
+            c = strrchr(m->chargePartner[n], ',');
+            m->chargeCostume[n] = 0;
+            if (c != NULL) {
+                m->chargeCostume[n] = (atoi(c + 1) - 1) & 3;
+                *c = '\0';
+            }
         } else if (strcmp(line, "clash_partner") == 0) {
             char *c;
             snprintf(m->clashPartner, sizeof(m->clashPartner), "%.63s", v[0] == '@' ? v + 1 : v);
@@ -983,6 +996,11 @@ static void write_settings(const Mod *m) {
     for (k = 0; k < 3; k++) {
         if (m->partner[k][0] != '\0') {
             fprintf(fp, "partner%d=@%s\n", k + 1, m->partner[k]);
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        if (m->chargePartner[k][0] != '\0') {
+            fprintf(fp, "charge_partner%d=@%s,%d\n", k + 1, m->chargePartner[k], m->chargeCostume[k] + 1);
         }
     }
     if (m->clashPartner[0] != '\0') {
@@ -13818,6 +13836,28 @@ int Port_SkinClashPartnerFile(int code) {
         return -1;
     }
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->clashCostume, 0, 0);
+}
+
+/* The fighter that stands beside a new fighter while a technique charges and fires (charge_partner1..3=@Mod[,costume]):
+   the model file to load, or -1 for none. `n` 0, 1 the techniques, 2 the ultimate. */
+int Port_SkinChargePartnerFile(int code, int n) {
+    Mod *m;
+    int t, sk;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return -1;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || m->chargePartner[n][0] == '\0') {
+        return -1;
+    }
+    t = mod_by_name(m->chargePartner[n]);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return -1;
+    }
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->chargeCostume[n], 0, 0);
 }
 
 /* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */

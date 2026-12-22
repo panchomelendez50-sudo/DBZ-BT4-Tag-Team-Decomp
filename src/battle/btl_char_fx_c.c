@@ -776,10 +776,17 @@ s32 BtlClashPartner_IsKept(s32 res) {
     return clashPartnerKept(0, res) || clashPartnerKept(1, res);
 }
 
+static s32 clashPartnerFileRes(s32 side, s32 file);
+
 /* The resource slot with the partner of the side's fighter in `costume`, -1 none. */
 static s32 clashPartnerRes(s32 side, s32 costume) {
     extern int Port_SkinClashPartnerFile(int code);
-    s32 i, file = Port_SkinClashPartnerFile(costume);
+
+    return clashPartnerFileRes(side, Port_SkinClashPartnerFile(costume));
+}
+
+static s32 clashPartnerFileRes(s32 side, s32 file) {
+    s32 i;
 
     for (i = 0; i < CLASH_KEPT; i++) {
         if (file >= 0 && sClashRes[side][i] >= 0 && sClashFile[side][i] == file) {
@@ -789,12 +796,11 @@ static s32 clashPartnerRes(s32 side, s32 costume) {
     return -1;
 }
 
-static void clashPartnerLoad(s32 side, s32 costume) {
-    extern int Port_SkinClashPartnerFile(int code);
+static void clashPartnerLoadFile(s32 side, s32 file) {
     extern s32 BtlRes_RequestKept(s32 model);
-    s32 i, file = Port_SkinClashPartnerFile(costume);
+    s32 i;
 
-    if (file < 0 || clashPartnerRes(side, costume) >= 0) {
+    if (file < 0 || clashPartnerFileRes(side, file) >= 0) {
         return;
     }
     for (i = 0; i < CLASH_KEPT; i++) {
@@ -803,6 +809,16 @@ static void clashPartnerLoad(s32 side, s32 costume) {
             sClashRes[side][i] = BtlRes_RequestKept(file);
             return;
         }
+    }
+}
+
+static void clashPartnerLoad(s32 side, s32 costume) {
+    extern int Port_SkinClashPartnerFile(int code), Port_SkinChargePartnerFile(int code, int n);
+    s32 n;
+
+    clashPartnerLoadFile(side, Port_SkinClashPartnerFile(costume));
+    for (n = 0; n < 3; n++) {
+        clashPartnerLoadFile(side, Port_SkinChargePartnerFile(costume, n));
     }
 }
 
@@ -838,20 +854,24 @@ static s32 clashPartnerOn(FxChr *chr) {
            clashPartnerKept(chr->player, chr->partner.res);
 }
 
+static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim);
+
 /* Brings the partner in if it is not there yet, and starts one of its motions. */
 void BtlClashPartner_Play(FxChr *chr, s32 anim) {
+    if (chr->player >= 0 && chr->player < 2) {
+        /* (the fighter now on the stage's: member switch, transformation) */
+        clashPartnerPlay(chr, clashPartnerRes(chr->player, BtlMember_GetActive(chr)[1] /* costume code */), anim);
+    }
+}
+
+static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim) {
     extern s32 BtlObj_Create(s32 type, void *res, s32 active);
     extern void *BtlRes_GetSlot(s32 number);
     s32 n = chr->player;
-    s32 id, res;
+    s32 id;
 
-    if (n < 0 || n > 1) {
-        return;
-    }
     sThrowMotion[n] = -1;
     if (!chr->partner.active) {
-        /* (the fighter now on the stage's: member switch, transformation) */
-        res = clashPartnerRes(n, BtlMember_GetActive(chr)[1] /* costume code */);
         if (res < 0) {
             return;
         }
@@ -905,6 +925,30 @@ void BtlClashPartner_Throw(FxChr *chr, s32 motion) {
             return;
         }
         sThrowMotion[chr->player] = motion;
+    }
+}
+
+/* A beam technique (charge_partner1..3= in the mod.txt; class 2, 3, 4 = technique 1, 2, the ultimate): its partner
+   stands with the fighter from the start of the charge (its motion 0, looped) and fires with it (its motion 1, once).
+   BtlClashPartner_Step and _End serve it too. */
+void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
+    extern int Port_SkinChargePartnerFile(int code, int n);
+    s32 res;
+    u8 *head;
+
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    res = clashPartnerFileRes(chr->player, Port_SkinChargePartnerFile(BtlMember_GetActive(chr)[1], cls - 2));
+    if (res < 0 || (chr->partner.active && chr->partner.res != res)) {
+        return;
+    }
+    clashPartnerPlay(chr, res, motion);
+    if (clashPartnerOn(chr)) {
+        head = (u8 *)BtlObj_Get(chr->partner.objId)->anim.head;
+        if (head == NULL || *head != 0x61) { /* (the model has no such motion) */
+            BtlClashPartner_End(chr);
+        }
     }
 }
 

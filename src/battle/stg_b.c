@@ -1371,6 +1371,163 @@ void ScrWarp_Step(ScrWarpObj *o) {
     }
 }
 
+#ifdef PORT
+/* ---- (mi-version) A held warp: while a technique's ball charges, the picture around it is drawn in and twisted
+   towards it. It is one of the ScrWarp objects (flag 4) that an effect part asks for again every frame, so it
+   follows the ball and the camera; when it is no longer asked for it fades out. unk28[0] is the part's object,
+   unk28[1] the frames since it was last asked for, `radius` the world radius, `width` the strength (0..1) and
+   `speed` the phase of its waves. ---- */
+#define SCRWARP_HELD 4
+extern f32 sqrtf(f32);
+
+void ScrWarp_Hold(s32 key, s32 view, Vec4 *pos, f32 radius, f32 strength) {
+    ScrWarpObj *o;
+    s32 i;
+
+    if (gScrWarp == NULL || key == 0 || radius <= 0.0f) {
+        return;
+    }
+    view = view != 0;
+    for (i = 0, o = gScrWarp->objs; i < SCRWARP_MAX; i++, o++) {
+        if ((o->flags & SCRWARP_HELD) && o->unk28[0] == key) {
+            break;
+        }
+    }
+    if (i == SCRWARP_MAX) {
+        o = ScrWarp_Alloc(view);
+        if (o == NULL) {
+            return;
+        }
+        o->flags = 1 | SCRWARP_HELD;
+        o->view = view;
+        o->unk28[0] = key;
+        o->alpha = 0.0f;
+        o->speed = 0.0f;
+    }
+    o->unk28[1] = 0;
+    o->pos.x = pos->x;
+    o->pos.y = pos->y;
+    o->pos.z = pos->z;
+    o->pos.w = 1.0f;
+    o->radius = radius;
+    o->width = strength > 1.0f ? 1.0f : strength;
+}
+
+static void ScrWarp_StepHeld(ScrWarpObj *o) {
+    const f32 full = 128.0f / 255.0f;
+    s32 split = Battle_IsSplitScreen() && !BtlScene_IsSingleView();
+    Mtx44 m;
+    Vec4 v;
+    Vec4 q;
+    Vec4 s;
+    f32 r = 0.0f;
+    f32 r0;
+    f32 w;
+    f32 twist;
+    s32 i;
+    s32 k;
+
+    if (++o->unk28[1] > 2) { /* (a frame may go by without the request: the two do not run at the same rate) */
+        o->alpha -= full / 6.0f;
+        if (o->alpha <= 0.0f) {
+            ScrWarp_Free(o);
+            return;
+        }
+    } else if (o->alpha < full) {
+        o->alpha += full / 8.0f;
+        if (o->alpha > full) {
+            o->alpha = full;
+        }
+    }
+    if (split) {
+        Mtx_Copy(&m, &gBtlCam->views[o->view].view.world2screen);
+    } else {
+        Vu0Screen_StoreMtx(&m);
+    }
+    Mtx_ProjectInt(&v, &m, &o->pos);
+    IVec4_ToFloat(&o->screen, &v);
+    if (!ScrWarp_IsOnScreen(&o->screen)) {
+        ScrWarp_Free(o); /* (it comes back when the ball is in the picture again) */
+        return;
+    }
+    for (k = 0; k < 3; k++) { /* its size on the screen: the longest of the three axes */
+        f32 dx;
+        f32 dy;
+
+        q = o->pos;
+        if (k == 0) {
+            q.x += o->radius;
+        } else if (k == 1) {
+            q.y += o->radius;
+        } else {
+            q.z += o->radius;
+        }
+        Mtx_ProjectInt(&v, &m, &q);
+        IVec4_ToFloat(&s, &v);
+        if (s.z <= 0.0f) {
+            continue;
+        }
+        dx = s.x - o->screen.x;
+        dy = s.y - o->screen.y;
+        dx = sqrtf(dx * dx + dy * dy);
+        if (dx > r) {
+            r = dx;
+        }
+    }
+    r = r > 280.0f ? 280.0f : r < 12.0f ? 12.0f : r;
+    o->screen.x -= 1792.0f;
+    o->screen.y -= 1824.0f;
+    o->cx = o->screen.x;
+    o->cy = o->screen.y;
+    if (split && o->view == 1) {
+        o->screen.x -= 256.0f;
+    }
+    o->speed += 0.35f;
+    if (o->speed > 6.2831853f) {
+        o->speed -= 6.2831853f;
+    }
+    r *= 1.0f + 0.05f * Mathf_Sin(o->speed - 3.14159265f);
+    r0 = r * 0.2f;
+    w = r - r0;
+    twist = 0.35f * o->width;
+    for (i = 0; i < SCRWARP_DIRS; i++) {
+        f32 sn = gScrWarp->dir[i][0];
+        f32 cs = gScrWarp->dir[i][1];
+        f32 a = o->speed + i * (4.0f * 6.2831853f / SCRWARP_DIRS); /* four waves going round */
+        f32 pull;
+        f32 rm = r0 + w * 0.5f;
+        f32 rj;
+
+        while (a > 3.14159265f) {
+            a -= 6.2831853f;
+        }
+        pull = o->width * (0.8f + 0.2f * Mathf_Sin(a));
+        /* the middle ring is drawn closer to the ball than the part of the picture it shows; the edges stay put */
+        rj = r0 + w * 0.5f * (1.0f - 0.7f * pull);
+        o->xy[i][0][0] = o->cx + sn * r0;
+        o->xy[i][0][1] = o->cy + cs * r0;
+        o->xy[i][1][0] = o->cx + sn * rj;
+        o->xy[i][1][1] = o->cy + cs * rj;
+        o->xy[i][2][0] = o->cx + sn * r;
+        o->xy[i][2][1] = o->cy + cs * r;
+        o->uv[i][0][0] = (o->screen.x + sn * r0) * 0.5f;
+        o->uv[i][0][1] = (o->screen.y + cs * r0) * 0.5f;
+        o->uv[i][1][0] = (o->screen.x + (sn + cs * twist) * rm) * 0.5f;
+        o->uv[i][1][1] = (o->screen.y + (cs - sn * twist) * rm) * 0.5f;
+        o->uv[i][2][0] = (o->screen.x + sn * r) * 0.5f;
+        o->uv[i][2][1] = (o->screen.y + cs * r) * 0.5f;
+        for (k = 0; k < 3; k++) {
+            if (o->uv[i][k][0] < 2.0f) {
+                o->uv[i][k][0] = 2.0f;
+            }
+            if (o->uv[i][k][1] < 0.0f) {
+                o->uv[i][k][1] = 0.0f;
+            }
+        }
+    }
+}
+#endif
+
 /* Draws the rings of one view (or of both when not split): two strips of 21 vertex pairs per ring. */
 void ScrWarp_Draw(s32 split, s32 view) {
     s32 alpha[3];
@@ -1491,6 +1648,12 @@ void ScrWarp_UpdateAll(void) {
         if (o->flags == 0) {
             continue;
         }
+#ifdef PORT
+        if (o->flags & SCRWARP_HELD) {
+            ScrWarp_StepHeld(o);
+            continue;
+        }
+#endif
         if (!(o->flags & 2)) {
             if (Battle_IsSplitScreen() && !BtlScene_IsSingleView()) {
                 Mtx_Copy(&m, &gBtlCam->views[o->view].view.world2screen);

@@ -1222,14 +1222,14 @@ void TeamSel_Draw(void) {
         Flash_ClipSetFlags(flash, &ref, 0x80, (u8)gTeamSel->faceMask);
         Flash_FindLabel(flash, NULL, i ? "mc_name_text_r" : "mc_name_text_l", &ref);
 #ifdef PORT
-        u16 *name = PortMods_SkinName(PortZw_TeamCode(i), 0, i, gTeamSel->nameText);
+        u16 *name = PortZw_OnModsRandom(i) ? PortZw_ModsRandomName(0) : PortMods_SkinName(PortZw_TeamCode(i), 0, i, gTeamSel->nameText);
         if (name) TextBox_AttachString(flash, &ref, 0, 0, name, &gTeamSel->nameBox[i]);
         else
 #endif
         TextBox_AttachLine(flash, &ref, 0, 0, gTeamSel->side[i]->chara, &gTeamSel->nameBox[i]);
         Flash_FindLabel(flash, NULL, i ? "mc_form_text_r" : "mc_form_text_l", &ref);
 #ifdef PORT
-        u16 *form = PortMods_SkinName(PortZw_TeamCode(i), 1, i, gTeamSel->formText);
+        u16 *form = PortZw_OnModsRandom(i) ? PortZw_ModsRandomName(1) : PortMods_SkinName(PortZw_TeamCode(i), 1, i, gTeamSel->formText);
         if (form) TextBox_AttachString(flash, &ref, 0, 0, form, &gTeamSel->formBox[i]);
         else
 #endif
@@ -2630,7 +2630,7 @@ f32 TeamSel_Input(s32 *result) {
                     s32 skin = at >= sZwCount ? -1 : forms ? sZwForm[at][sZwPick[CUR_N] < sZwForms[at] ? sZwPick[CUR_N] : 0] : sZwSkin[at];
 
                     sZwSel[CUR_N] = skin;
-                    sZwRandom[CUR_N] = skin < 0; /* (drawn when its costume is confirmed) */
+                    sZwRandom[CUR_N] = skin >= 0 ? 0 : at > sZwCount ? 2 : 1; /* (drawn when its costume is confirmed) */
                     sZwFrom[CUR_N] = CUR_SIDE->state;
                     sZwClip[CUR_N] = clip;
                     CUR_SIDE->flags &= ~(TEAMSEL_SIDE_FORM | TEAMSEL_SIDE_CUSTOM);
