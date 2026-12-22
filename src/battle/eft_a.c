@@ -947,6 +947,18 @@ void EftHit_InitMultiHit(EftHitRec *rec) {
     }
 }
 
+#ifdef PORT
+/* Ki blast record flag 0x100 (no retail character has it): a thrown weapon. It leaves the hit spark of an armed blow
+   (what BtlFx_HandleImpactEvents uses with the weapon out) and not the explosion. */
+s32 PortBlast_IsWeapon(s32 srcObjId, s32 kind) {
+    extern void *BtlChar_FindByObjId(s32 objId);
+    extern s32 BtlKiBlast_GetFlagsOf(void *chr, u32 kind);
+    void *chr = BtlChar_FindByObjId(srcObjId);
+
+    return chr != NULL && (BtlKiBlast_GetFlagsOf(chr, kind) & 0x100) != 0;
+}
+#endif
+
 /* Spawns the impact effect of a ki blast at the place its task was hit. */
 void EftHit_SpawnBlastImpact(EftHitRec *rec) {
     EftImpactArg arg;
@@ -959,6 +971,15 @@ void EftHit_SpawnBlastImpact(EftHitRec *rec) {
     arg = (EftImpactArg){ rec->task->pos, { 0.0f, 0.0f, 0.0f, 0.0f }, 0, rec->objId, 0 };
     Vec4_Sub(&arg.dir, &rec->pos, &rec->prevPos);
     Vec3_Normalize(&arg.dir, &arg.dir);
+#ifdef PORT
+    if (PortBlast_IsWeapon(*(s16 *)&atk->unk0[0x10], atk->kind)) {
+        extern s32 EftImpact_SpawnHit(EftImpactArg *arg);
+
+        arg.id = 9;
+        EftImpact_SpawnHit(&arg);
+        return;
+    }
+#endif
     if (atk->unk1A == 1) {
         arg.id = 1;
         scale = 0.6f;

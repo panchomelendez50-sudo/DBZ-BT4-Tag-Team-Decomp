@@ -700,6 +700,10 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
     BtlChar_SetFxBit(chr, 0x1D);
     if (BtlKiBlast_GetTypeOfHit(hit) == 2) {
         BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
+#ifdef PORT
+    } else if (BtlKiBlast_GetFlagsOfHit(hit) & 0x100) { /* thrown weapon (PortBlast_IsWeapon): the sound of an armed blow */
+        BtlCharSnd_RequestAt(&hit->pos, 0, 0x4D, 200.0f, 1500.0f);
+#endif
     } else {
         BtlCharSnd_RequestAt(&hit->pos, 0, BtlChar_FrameMod(2) ? 0x1B : 0x11, 200.0f, 1500.0f);
     }
