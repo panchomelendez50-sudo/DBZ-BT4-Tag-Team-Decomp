@@ -1184,10 +1184,10 @@ static void Zw_Stage(s32 key, s32 chara, s32 mod, f32 cx, f32 feet, f32 height, 
         /* Leave room for hair, weapons, capes and the perspective around the feet. */
         f32 maxHeight = (632.0f - clipTop) * (library ? 0.72f : 0.76f);
         height *= 0.81f;
-        if (height > maxHeight) height = maxHeight;
+        if (height * zoom > maxHeight) zoom = maxHeight / height;
     }
     drawHeight = height * zoom;
-    at = feet + drawHeight * (focus - 0.5f);
+    at = feet - height * 0.5f + drawHeight * focus;
     if (framed) {
         f32 highest = clipTop + 12.0f + Mx_LenY(drawHeight);
         if (at < highest) at = highest;
@@ -1323,7 +1323,7 @@ static void Zw_CameraInput(s32 live) {
         if (sZw->mode != ZW_WSHOP && (pad->gameHeld & PADG_L2)) {
             sZw->camZoom /= 1.03f;
         }
-        sZw->camZoom = sZw->camZoom < 0.5f ? 0.5f : sZw->camZoom > 2.0f ? 2.0f : sZw->camZoom;
+        sZw->camZoom = sZw->camZoom < 1.0f ? 1.0f : sZw->camZoom > 3.2f ? 3.2f : sZw->camZoom;
         if (pad->gamePressed & PADG_R3) {
             sZw->camYaw = 3.59f;
             sZw->camV = 0.0f;

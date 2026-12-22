@@ -76,7 +76,8 @@ static void Bt4_UpdateDamageTextures(BtlCollChr *chr) {
     }
 }
 extern BtlCollGauge *BtlMember_GetActiveGauge(BtlCollChr *chr);  /* active member's gauge block */
-extern s32 BtlMember_Damage(BtlCollChr *chr, s32 damage, s32 flags); /* applies damage */
+extern s32 BtlMember_Damage(BtlCollChr *chr, s32 damage, s32 flags);
+extern s32 BtlMember_CombatDamage(BtlCollChr *chr, s32 damage, s32 flags); /* applies damage */
 #ifdef BT4_TAG_TEAM_EXPANDED
 extern s32 TagBattle_Boss(s32),TagBattle_CombatDamage(s32,s32,s32);
 #define TAG_DAMAGE(source,def,amount) TagBattle_CombatDamage(source,(def)->side,amount)
@@ -442,7 +443,7 @@ s32 BtlColl_GuardBlast(BtlCollChr *chr, BtlCollHit *hit) {
         return 0;
     }
     BtlChar_SetFlag(chr, 0x66);
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
+    BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
     switch (BtlKiBlast_GetTypeOfHit(hit)) {
     case 2:
         BtlCharSnd_RequestAt(&hit->pos, 0, 0x42, 200.0f, 1500.0f);
@@ -494,7 +495,7 @@ s32 BtlColl_GuardStrike(BtlCollChr *chr, BtlCollHit *hit) {
         return 0;
     }
     BtlChar_SetFlag(chr, 0x66);
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
+    BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0xC);
     time = 0.2f;
     BtlColl_PlayHitSound(NULL, hit, BtlSkill_GetHitSound(atk, slot));
     BtlMove_SetImpulseDir(chr, &dir, BtlSkill_GetGuardPush(atk, slot));
@@ -570,7 +571,9 @@ s32 BtlColl_GuardRush(BtlCollChr *chr, BtlCollHit *hit) {
         BtlChar_SetFlag(chr, 0x67);
         break;
     }
-    BtlMember_Damage(chr,TAG_DAMAGE(atk->side,chr,BtlSuper_GetDamage(atk,slot,1,0)),0xC);
+    const s32 damage=BtlSuper_GetDamage(atk,slot,1,0);
+    BtlMember_CombatDamage(chr,(BtlSuper_GetFlags(atk,slot)&0x2000)?
+                          damage:TAG_DAMAGE(atk->side,chr,damage),0xC);
     BtlColl_PlayHitSound(NULL, hit, BtlSuper_GetHitSound(atk, slot, alt));
     if (alt) {
         BtlMove_SetImpulseDir(chr, &dir, BtlSuper_GetGuardPush(atk, slot));
@@ -711,7 +714,7 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
         dmg /= hit->atk->hits;
     }
     time = 0.1f;
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0);
+    BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),0);
     Bt4_UpdateDamageTextures(chr);
     ChrCam_AddShake(chr, 3.0f, time);
     BtlChar_Vibrate(chr, 1.0f, time);
@@ -812,7 +815,7 @@ s32 BtlColl_HitByStrike(BtlCollChr *chr, BtlCollHit *hit) {
         fl = 0x400000;
         break;
     }
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
+    BtlMember_CombatDamage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
     ChrCam_AddShake(chr, 3.0f, 0.2f);
     BtlChar_Vibrate(chr, 1.0f, 0.2f);
     switch (slot) {
@@ -867,7 +870,8 @@ void BtlColl_ApplyRushHit(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit, s32
         fl = 0x2000100;
         break;
     }
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
+    BtlMember_CombatDamage(chr,(BtlSuper_GetFlags(atk,slot)&0x2000)?
+                          dmg:TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
     Bt4_UpdateDamageTextures(chr);
     BtlCharApi_ShakeCamsNear(&hit->pos, 100.0f, 1500.0f, 5.0f, 0.3f);
     BtlCharApi_RumbleNear(&hit->pos, 100.0f, 1000.0f, 1.0f, 0.3f);
@@ -932,7 +936,8 @@ void BtlColl_ApplyRushNoFlinch(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit
         fl = 0x2000100;
         break;
     }
-    BtlMember_Damage(chr,TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
+    BtlMember_CombatDamage(chr,(BtlSuper_GetFlags(atk,slot)&0x2000)?
+                          dmg:TAG_DAMAGE(hit->ownerId,chr,dmg),fl);
     n = BtlSuper_GetRecoilDamage(atk, slot);
     if (n > 0) {
         if (BtlMember_Damage(atk, n, 0x42B)) {

@@ -2813,6 +2813,7 @@ void BtlObj_BindTables(BObj *obj) {
     void *aux;
     u8 *tables;
 
+    Bt4Volley_ForgetObject(obj);
     mdl = &obj->mdl;
     slot = obj->slot;
     mdl->unk00 = BObjFile_GetEntry(&slot->file[0], 3);
