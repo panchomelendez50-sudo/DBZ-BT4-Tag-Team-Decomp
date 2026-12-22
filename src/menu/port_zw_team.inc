@@ -27,6 +27,27 @@ static s32 sZwCount;
 static u8 *sZwChip[PORT_ZW_MAX + 1];  /* chips: each warrior's (by its place), the last the tile's */
 static u8 sZwChipTried[PORT_ZW_MAX];
 static s32 sZwRow[2], sZwCol[2], sZwPick[2];
+#define TS_ZW 0x100 /* the CUSTOM tile's cell, as the duel's MCHR_ZW */
+static s32 sZwFamily[PORT_ZW_MAX];  /* by skin: the lowest skin of its family of transformations */
+static s32 sZwChipCode[2][2][7];    /* the costume code behind each of the reel's chips (0 one of the game's) */
+
+/* (mi-version) The reel ends with a random entry (offline): it draws from the game's fighters and the custom ones. */
+static s32 sZwRandom[2]; /* it is what the side chose (its capsules and costume next) */
+
+static s32 PortZw_ReelCount(void) {
+    extern int Port_NetSession(void), Port_TagNetwork(void);
+
+    return sZwCount > 0 && !Port_NetSession() && !Port_TagNetwork() && !sTagSelectActive ? sZwCount + 1 : sZwCount;
+}
+
+static void PortZw_ChipCode(s32 side, s32 i, s32 code) {
+    sZwChipCode[side][1][i] = sZwChipCode[side][0][i];
+    sZwChipCode[side][0][i] = code;
+}
+
+static s32 PortZw_Family(s32 skin) {
+    return skin >= 0 && skin < PORT_ZW_MAX ? sZwFamily[skin] : skin;
+}
 
 static void PortZw_SelFree(void) {
     s32 i;
@@ -41,8 +62,13 @@ static void PortZw_SelFree(void) {
 static void PortZw_SelLoad(void) {
     s32 i;
 
+    extern int Port_SkinFamily(int skin);
+
     PortZw_SelFree();
     sZwCount = PortZw_ListWarriors(sZwSkin, PORT_ZW_MAX);
+    for (i = 0; i < PORT_ZW_MAX; i++) {
+        sZwFamily[i] = i < Port_SkinCount() ? Port_SkinFamily(i) : i;
+    }
     for (i = 0; i < sZwCount; i++) {
         sZwForm[i][0] = sZwSkin[i];
         sZwForms[i] = 1 + Port_SkinForms(sZwSkin[i], &sZwForm[i][1]);
@@ -72,6 +98,15 @@ static void PortZw_GridLoad(s32 side) {
     for(c=0;c<PORT_ZW_GRID_MAX;c++) { sZwGridPick[side][c]=-1;sZwGrid[side][c].id=TS_EMPTY; }
     if (sZwCount == 0 || n < 1 || n > TS_CELL_MAX) return;
     memcpy(sZwGrid[side],gTeamSel->cells[side],n*sizeof(TsCell));
+    if(!sTagSelectActive) { /* (mi-version) one CUSTOM tile that opens the reel, where the duel has it */
+        for(c=0;c<n && sZwGrid[side][c].id!=TS_EMPTY;c++);
+        if(c>=PORT_ZW_GRID_MAX)return;
+        sZwGrid[side][c].id=TS_ZW;
+        sZwGrid[side][c].formCount=0;
+        gTeamSel->cells[side]=sZwGrid[side];
+        gTeamSel->cellCount[side]=c>=n?(c/7+1)*7:n;
+        return;
+    }
     for(c=0;c<n;c++)if(sZwGrid[side][c].id==TS_CUSTOM)first=c+1;
     if(first<0)first=n;
     for(c=first;pick<sZwCount && c<PORT_ZW_GRID_MAX;c++) {
@@ -125,6 +160,8 @@ static void PortZw_SetChips(s32 side, s32 forms) {
             }
         } else if (sZwRow[side] * 7 + i < sZwCount) {
             skin = sZwSkin[sZwRow[side] * 7 + i];
+        } else if (sZwRow[side] * 7 + i < PortZw_ReelCount()) {
+            id = TS_RANDOM;
         }
         if (skin >= 0) {
             id = Port_SkinChara(skin);
@@ -132,6 +169,7 @@ static void PortZw_SetChips(s32 side, s32 forms) {
         }
         gTeamSel->side[side]->chip[1][i] = gTeamSel->side[side]->chip[0][i];
         gTeamSel->side[side]->chip[0][i] = id;
+        PortZw_ChipCode(side, i, skin >= 0 ? PORT_SKIN_CODE(skin, 0) : 0);
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         t = skin >= 0 ? PortZw_ChipTex(skin) : NULL;
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
@@ -147,7 +185,14 @@ static void PortZw_Hover(s32 side, s32 forms) {
     s32 at = sZwRow[side] * 7 + sZwCol[side];
     s32 skin;
 
-    if (at >= sZwCount) {
+    sZwRandom[side] = 0;
+    if (at >= PortZw_ReelCount()) {
+        return;
+    }
+    if (at >= sZwCount) { /* (the random entry) */
+        sTeamSkin[side] = 0;
+        gTeamSel->side[side]->chara = TS_RANDOM;
+        TeamSel_RequestFace(side);
         return;
     }
     skin = forms ? sZwForm[at][sZwPick[side] < sZwForms[at] ? sZwPick[side] : 0] : sZwSkin[at];
@@ -158,6 +203,57 @@ static void PortZw_Hover(s32 side, s32 forms) {
 
 extern s32 TeamSel_FitsDp(s32,s32);
 extern s32 TeamSel_IsCharaFree(s32,s32);
+extern s32 TeamSel_IsSkinFree(s32,s32,s32);
+static s32 TeamSel_RandomEligible(s32 side, s32 chara);
+
+/* A custom character's costume picked: its portrait is loaded again only if that costume's file is another one. */
+static void PortZw_CostumeFace(s32 side, s32 color) {
+    s32 before = Port_SkinFile(gTeamSel->side[side]->chara, sTeamSkin[side], 10, 0);
+
+    sTeamSkin[side] = PORT_SKIN_CODE(sZwSel[side], color);
+    if (Port_SkinFile(gTeamSel->side[side]->chara, sTeamSkin[side], 10, 0) != before) {
+        TeamSel_RequestFace(side);
+    }
+}
+
+/* Whether the side can still take this custom character (its team, and its points in a DP battle). */
+static s32 PortZw_Eligible(s32 side, s32 skin) {
+    s32 chara = Port_SkinChara(skin);
+
+    return TeamSel_IsSkinFree(side, PORT_SKIN_CODE(skin, 0), chara) && TeamSel_FitsDp(side, chara);
+}
+
+/* The random entry confirmed: draws one of all the fighters the team can take. A custom one goes to sZwSel, as if
+   chosen in the reel; one of the game's is left for its own random cell's code. 0 there is none. */
+static s32 PortZw_RollRandom(s32 side) {
+    extern s32 ChrGrid_RandomCount(const void *, s32, s32, s32 (*)(s32, s32));
+    extern int Port_RosterRoll(int count);
+    TsMember *m = &gTeamSel->side[side]->member[gTeamSel->side[side]->cur];
+    s32 i, k, pick, mods = 0;
+    s32 stock = ChrGrid_RandomCount(gTeamSel->cells[side], gTeamSel->masterCount[side], side, TeamSel_RandomEligible);
+
+    for (i = 0; i < sZwCount; i++) {
+        for (k = 0; k < sZwForms[i]; k++) {
+            mods += PortZw_Eligible(side, sZwForm[i][k]);
+        }
+    }
+    if (mods + stock <= 0) {
+        return 0;
+    }
+    pick = Port_RosterRoll(mods + stock);
+    for (i = 0; i < sZwCount; i++) {
+        for (k = 0; k < sZwForms[i]; k++) {
+            if (PortZw_Eligible(side, sZwForm[i][k]) && pick-- == 0) {
+                sZwSel[side] = sZwForm[i][k];
+                if (m->color >= Port_SkinCostumes(sZwSel[side])) {
+                    m->color = 0;
+                }
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
 
 static void PortZw_GridChoose(s32 side,s32 at) {
     s32 skin=sZwSkin[at];
@@ -189,7 +285,7 @@ static void PortZw_GridChoose(s32 side,s32 at) {
 
 /* The number of custom characters in a row of the reel. */
 static s32 PortZw_RowLen(s32 row) {
-    s32 n = sZwCount - row * 7;
+    s32 n = PortZw_ReelCount() - row * 7;
 
     return n < 0 ? 0 : n > 7 ? 7 : n;
 }

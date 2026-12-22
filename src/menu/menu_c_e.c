@@ -132,6 +132,15 @@ static u8 *sZwChip[PORT_ZW_MAX + 1];  /* chips: each warrior's (by its place), t
 static u8 sZwChipTried[PORT_ZW_MAX];
 static s32 sZwRow[2], sZwCol[2], sZwPick[2];
 
+/* (mi-version) The reel ends with a random entry (offline): it draws from the game's fighters and the custom ones. */
+static s32 sZwRandom[2]; /* it is what the side chose (its capsules and costume next) */
+
+static s32 PortZw_ReelCount(void) {
+    extern int Port_NetSession(void), Port_TagNetwork(void);
+
+    return sZwCount > 0 && !Port_NetSession() && !Port_TagNetwork() ? sZwCount + 1 : sZwCount;
+}
+
 static void PortZw_SelFree(void) {
     s32 i;
 
@@ -197,6 +206,8 @@ static void PortZw_SetChips(s32 side, s32 forms) {
             }
         } else if (sZwRow[side] * 7 + i < sZwCount) {
             skin = sZwSkin[sZwRow[side] * 7 + i];
+        } else if (sZwRow[side] * 7 + i < PortZw_ReelCount()) {
+            id = MCHR_RANDOM;
         }
         if (skin >= 0) {
             id = Port_SkinChara(skin);
@@ -219,7 +230,14 @@ static void PortZw_Hover(s32 side, s32 forms) {
     s32 at = sZwRow[side] * 7 + sZwCol[side];
     s32 skin;
 
-    if (at >= sZwCount) {
+    sZwRandom[side] = 0;
+    if (at >= PortZw_ReelCount()) {
+        return;
+    }
+    if (at >= sZwCount) { /* (the random entry) */
+        gPortSelSkin[side] = 0;
+        gCharSel->side[side]->chara = MCHR_RANDOM;
+        CharSel_RequestFace(side);
         return;
     }
     skin = forms ? sZwForm[at][sZwPick[side] < sZwForms[at] ? sZwPick[side] : 0] : sZwSkin[at];
@@ -266,9 +284,37 @@ static u16 *PortZw_TileName(s32 side, s32 which) {
 
 /* The number of custom characters in a row of the reel. */
 static s32 PortZw_RowLen(s32 row) {
-    s32 n = sZwCount - row * 7;
+    s32 n = PortZw_ReelCount() - row * 7;
 
     return n < 0 ? 0 : n > 7 ? 7 : n;
+}
+
+/* The random entry confirmed: draws one of all the fighters. A custom one goes to sZwSel, as if chosen in the reel;
+   one of the game's is left for its own random cell's code. 0 there is none. */
+static s32 PortZw_RollRandom(s32 side) {
+    extern s32 ChrGrid_RandomCount(const void *, s32, s32, s32 (*)(s32, s32));
+    extern int Port_RosterRoll(int count);
+    s32 i, k, pick, mods = 0, stock = ChrGrid_RandomCount(gCharSel->cells[side], gCharSel->masterCount[side], side, NULL);
+
+    for (i = 0; i < sZwCount; i++) {
+        mods += sZwForms[i];
+    }
+    if (mods + stock <= 0) {
+        return 0;
+    }
+    pick = Port_RosterRoll(mods + stock);
+    for (i = 0; i < sZwCount; i++) {
+        for (k = 0; k < sZwForms[i]; k++) {
+            if (pick-- == 0) {
+                sZwSel[side] = sZwForm[i][k];
+                if (gCharSel->side[side]->colorPlate >= Port_SkinCostumes(sZwSel[side])) {
+                    gCharSel->side[side]->colorPlate = 0;
+                }
+                return 1;
+            }
+        }
+    }
+    return 1;
 }
 #endif
 
@@ -931,6 +977,7 @@ void CharSel_Init(s32 section) {
         }
         gPortSelSkin[i] = 0;
         sZwSel[i] = -1;
+        sZwRandom[i] = 0;
         if (customRoster && sZwCount > 0 && gCharSel->cellCount[i] > 0) { /* the CUSTOM tile: in the first empty place after the game's
                                                              own markers, else a row of its own */
             s32 c, at = -1;
@@ -1447,7 +1494,11 @@ void CharSel_Draw(void) {
             } else {
                 Flash_FindLabel(f, name, "mc_yajirusi", &ref);
                 Flash_ClipSetFlags(f, &ref, 2,
-                                   gCharSel->cells[i][gCharSel->side[i]->col + gCharSel->side[i]->row * 7].id != MCHR_RANDOM);
+                                   gCharSel->cells[i][gCharSel->side[i]->col + gCharSel->side[i]->row * 7].id != MCHR_RANDOM
+#ifdef PORT
+                                   && !sZwRandom[i]
+#endif
+                                   );
             }
         }
 #ifdef PORT
@@ -2259,6 +2310,11 @@ void CharSel_Input(s32 *running) {
                     if (CS_CELL.id == MCHR_RANDOM) {
                         continue;
                     }
+#ifdef PORT
+                    if (sZwRandom[CS_N]) {
+                        continue;
+                    }
+#endif
                     CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_ok");
                     if (CS_CELL.id == MCHR_CUSTOM) {
                         ItemPanel_SetChara(CS_N, CS_SIDE->chara, CS_SIDE->customCol + CS_SIDE->customRow * 7, 0, 1);
@@ -2281,7 +2337,7 @@ void CharSel_Input(s32 *running) {
                     Flash_GotoLabel(CS_PLATE, "fl_custom_cansel", 1);
                     CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
 #ifdef PORT
-                    if (sZwSel[CS_N] >= 0) { /* (a custom character: back to the reel) */
+                    if (sZwSel[CS_N] >= 0 || sZwRandom[CS_N]) { /* (a custom character: back to the reel) */
                         CharSel_ClipGoto(CS_N + 1, CS_N, sZwClip[CS_N], "fl_on_start");
                         CS_SIDE->state = sZwFrom[CS_N];
                         sZwSel[CS_N] = -1;
@@ -2353,6 +2409,12 @@ void CharSel_Input(s32 *running) {
 #endif
                 Snd_PlaySe(1, 0);
             } else if (gPad[i].gamePressed & 0x200) {
+#ifdef PORT
+                if (sZwRandom[CS_N] && !PortZw_RollRandom(CS_N)) {
+                    Snd_PlaySe(1, 7);
+                    continue;
+                }
+#endif
                 CS_SIDE->mask = 0;
                 Flash_GotoLabel(CS_PLATE, "fl_color_ok", 1);
                 Flash_GotoLabel(CS_REEL, "fl_out", 1);
@@ -2379,7 +2441,11 @@ void CharSel_Input(s32 *running) {
                     }
                     CharSel_ClipGoto(CS_N + 1, CS_N, CHARSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
                 } else {
+#ifdef PORT
+                    if (CS_CELL.id == MCHR_RANDOM || (sZwRandom[CS_N] && sZwSel[CS_N] < 0)) {
+#else
                     if (CS_CELL.id == MCHR_RANDOM) {
+#endif
 #ifdef PORT
                         chara = ChrGrid_Random(gCharSel->cells[CS_N], gCharSel->masterCount[CS_N], CS_N, NULL, &n);
                         if (chara < 0) {
@@ -2433,7 +2499,10 @@ void CharSel_Input(s32 *running) {
                     }
                     CharSel_ClipGoto(CS_N + 1, CS_N, sZwClip[CS_N], "fl_off_start");
                     sZwSel[CS_N] = -1;
+                } else if (sZwRandom[CS_N]) {
+                    CharSel_ClipGoto(CS_N + 1, CS_N, sZwClip[CS_N], "fl_off_start");
                 }
+                sZwRandom[CS_N] = 0;
 #endif
                 CS_SIDE->state = CHARSEL_ST_DONE;
                 if (gCharSel->players != 1 && gCharSel->turn == 0) {
@@ -2458,7 +2527,7 @@ void CharSel_Input(s32 *running) {
             s32 forms = CS_SIDE->state == PORT_ST_ZWFORM;
             s32 at = sZwRow[CS_N] * 7 + sZwCol[CS_N];
             s32 clip = forms ? CHARSEL_CLIP_FORM_CHIP : CHARSEL_CLIP_CUSTOM_CHIP;
-            s32 rows = (sZwCount + 6) / 7;
+            s32 rows = (PortZw_ReelCount() + 6) / 7;
 
             CS_SIDE->customCol = sZwCol[CS_N]; /* (the reel's cursor: the game's clip of the chip is found by these) */
             CS_SIDE->form = sZwPick[CS_N];
@@ -2502,10 +2571,11 @@ void CharSel_Input(s32 *running) {
                     PortZw_Hover(CS_N, 1);
                     CS_SIDE->state = PORT_ST_ZWFORM;
                     Snd_PlaySe(2, 0x29);
-                } else if (at < sZwCount) { /* chosen: its capsules, then its costume, as the game does a fighter */
-                    s32 skin = forms ? sZwForm[at][sZwPick[CS_N] < sZwForms[at] ? sZwPick[CS_N] : 0] : sZwSkin[at];
+                } else if (at < PortZw_ReelCount()) { /* chosen: its capsules, then its costume, as the game does a fighter */
+                    s32 skin = at >= sZwCount ? -1 : forms ? sZwForm[at][sZwPick[CS_N] < sZwForms[at] ? sZwPick[CS_N] : 0] : sZwSkin[at];
 
                     sZwSel[CS_N] = skin;
+                    sZwRandom[CS_N] = skin < 0; /* (drawn when its costume is confirmed) */
                     sZwFrom[CS_N] = CS_SIDE->state;
                     sZwClip[CS_N] = clip;
                     CS_SIDE->flags &= ~(CHARSEL_SIDE_FORMS | CHARSEL_SIDE_CUSTOM);
@@ -2516,7 +2586,7 @@ void CharSel_Input(s32 *running) {
                         CS_SIDE->customPlate = 0;
                     }
                     CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
-                    gCharSel->colorCount[CS_N] = Port_SkinCostumes(skin);
+                    gCharSel->colorCount[CS_N] = skin < 0 ? 2 : Port_SkinCostumes(skin);
                     CS_SIDE->colorPlate = 0;
                     CS_SIDE->state = CHARSEL_ST_ITEMSET;
                     Snd_PlaySe(1, 1);

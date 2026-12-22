@@ -126,10 +126,19 @@ void TeamSel_SumCost(s32 side, s32 skipCur) {
     }
 }
 
-static s32 TeamSel_IsRealChara(s32 id){return id>=0&&id<512&&id!=TS_RANDOM&&id!=TS_LOCKED&&id!=TS_CUSTOM&&id!=TS_EMPTY;}
+static s32 TeamSel_IsRealChara(s32 id){return id>=0&&id<512&&id!=TS_RANDOM&&id!=0x100/* the CUSTOM tile */&&id!=TS_LOCKED&&id!=TS_CUSTOM&&id!=TS_EMPTY;}
 
 /* Returns 0 if another member of the side's team is the same person as `chara` (a form of the same character). */
+#ifdef PORT
+s32 TeamSel_IsSkinFree(s32 side, s32 code, s32 chara);
 s32 TeamSel_IsCharaFree(s32 side, s32 chara) {
+    return TeamSel_IsSkinFree(side, sTeamSkin[side], chara);
+}
+/* (the fighter of costume code `code`: a custom character is only like itself and its own transformations) */
+s32 TeamSel_IsSkinFree(s32 side, s32 code, s32 chara) {
+#else
+s32 TeamSel_IsCharaFree(s32 side, s32 chara) {
+#endif
     s32 ok = 1;
     s32 i;
 #ifdef PORT
@@ -148,9 +157,9 @@ s32 TeamSel_IsCharaFree(s32 side, s32 chara) {
     for (i = 0; i < gTeamSel->side[side]->memberCount; i++) {
         if (i != gTeamSel->side[side]->cur) {
             #ifdef PORT
-            s32 code=sTeamSkin[side], other=gTeamSel->side[side]->member[i].color;
+            s32 other=gTeamSel->side[side]->member[i].color;
             if(code>=8 || other>=8) {
-                if(code>=8 && other>=8 && (code-8)/4==(other-8)/4)ok=0;
+                if(code>=8 && other>=8 && PortZw_Family((code-8)/4)==PortZw_Family((other-8)/4))ok=0;
                 continue;
             }
 #endif
@@ -161,6 +170,12 @@ s32 TeamSel_IsCharaFree(s32 side, s32 chara) {
     }
     return ok;
 }
+
+#ifdef PORT
+#define TS_CHIP_FREE(side, j, chara) TeamSel_IsSkinFree(side, sZwChipCode[side][(j) / 7][(j) % 7], chara)
+#else
+#define TS_CHIP_FREE(side, j, chara) TeamSel_IsCharaFree(side, chara)
+#endif
 
 /* DP battle: whether the side's team can still afford `chara`. Always 1 otherwise and for the special cells. */
 s32 TeamSel_FitsDp(s32 side, s32 chara) {
@@ -227,6 +242,7 @@ void TeamSel_SetStageChips(void) {
 }
 
 /* The seven chips of a side's reel show the cursor's row of the character grid. */
+#define TS_CHIP_CODE (at >= 0 ? PORT_SKIN_CODE(sZwSkin[at], 0) : 0)
 void TeamSel_SetChips(s32 side) {
     s32 slot[7] = { 8, 11, 12, 13, 14, 15, 16 };
     s32 i;
@@ -236,14 +252,25 @@ void TeamSel_SetChips(s32 side) {
         MTexRes *res;
 #ifdef PORT
         s32 at=PortZw_GridAt(side,gTeamSel->side[side]->member[gTeamSel->side[side]->cur].row*7+i);
+        s32 zw = id == TS_ZW;
+
+        if (zw) { /* (the CUSTOM tile: its own chip; the game sees the custom marker's portrait and name) */
+            id = TS_CUSTOM;
+        }
 #endif
 
         gTeamSel->side[side]->chip[1][i] = gTeamSel->side[side]->chip[0][i];
         gTeamSel->side[side]->chip[0][i] = id;
+#ifdef PORT
+        PortZw_ChipCode(side, i, TS_CHIP_CODE);
+#endif
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
         gTeamSel->sideTex[side][slot[i]] = res->tex;
 #ifdef PORT
+        if (zw && sZwChip[PORT_ZW_MAX] != NULL) {
+            gTeamSel->sideTex[side][slot[i]] = ((MTexRes *)sZwChip[PORT_ZW_MAX])->tex;
+        }
         if (at >= 0) {
             u8 *portrait = PortZw_ChipTex(sZwSkin[at]);
             gTeamSel->sideTex[side][slot[i]] = portrait != NULL ? portrait :
@@ -252,6 +279,9 @@ void TeamSel_SetChips(s32 side) {
 #endif
     }
 }
+
+#undef TS_CHIP_CODE
+#define TS_CHIP_CODE 0
 
 /* The seven chips of a side's reel show the forms of the grid cell under the cursor. */
 void TeamSel_SetGridFormChips(s32 side) {
@@ -271,6 +301,9 @@ void TeamSel_SetGridFormChips(s32 side) {
         }
         gTeamSel->side[side]->chip[1][i] = gTeamSel->side[side]->chip[0][i];
         gTeamSel->side[side]->chip[0][i] = id;
+#ifdef PORT
+        PortZw_ChipCode(side, i, TS_CHIP_CODE);
+#endif
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
         gTeamSel->sideTex[side][slot[i]] = res->tex;
@@ -288,6 +321,9 @@ void TeamSel_SetCustomChips(s32 side) {
 
         gTeamSel->side[side]->chip[1][i] = gTeamSel->side[side]->chip[0][i];
         gTeamSel->side[side]->chip[0][i] = id;
+#ifdef PORT
+        PortZw_ChipCode(side, i, TS_CHIP_CODE);
+#endif
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
         gTeamSel->sideTex[side][slot[i]] = res->tex;
@@ -312,6 +348,9 @@ void TeamSel_SetFormChips(s32 side) {
         }
         gTeamSel->side[side]->chip[1][i] = gTeamSel->side[side]->chip[0][i];
         gTeamSel->side[side]->chip[0][i] = id;
+#ifdef PORT
+        PortZw_ChipCode(side, i, TS_CHIP_CODE);
+#endif
         res = (MTexRes *)MPACK_AT(gTeamSel->chipPack, id + 1);
         gTeamSel->sideTex[side][18 + i] = gTeamSel->sideTex[side][slot[i]];
         gTeamSel->sideTex[side][slot[i]] = res->tex;
@@ -435,7 +474,7 @@ void TeamSel_RequestFace(s32 side) {
     if (gTeamSel->side[side]->state==TEAMSEL_ST_GRID) {
         s32 at=PortZw_GridPick(side);
         sTeamSkin[side]=at>=0?PORT_SKIN_CODE(sZwSkin[at],0):0;
-        sZwSel[side]=-1;
+        sZwSel[side]=-1;sZwRandom[side]=0;
     }
 #endif
     if (gTeamSel->side[side]->flags & TEAMSEL_SIDE_FACE_READY) {
@@ -906,7 +945,7 @@ void TeamSel_Init(s32 section) {
                 PortZw_SelLoad();
             }
         }
-        sTeamSkin[i]=0;sZwSel[i]=-1;
+        sTeamSkin[i]=0;sZwSel[i]=-1;sZwRandom[i]=0;
         PortZw_GridLoad(i);
         if (i == 0 && getenv("BT3_BACKGROUND_TEST") && getenv("BT4_ZW_PICK_AUDIT"))
             fprintf(stderr, "ZW team selector: stock=%d warriors=%d cells=%d\n",
@@ -1393,7 +1432,11 @@ void TeamSel_Draw(void) {
                 Flash_ClipSetFlags(flash, &ref, 2,
                                    gTeamSel->cells[i][gTeamSel->side[i]->member[gTeamSel->side[i]->cur].col +
                                                       gTeamSel->side[i]->member[gTeamSel->side[i]->cur].row * 7].id !=
-                                       TS_RANDOM);
+                                       TS_RANDOM
+#ifdef PORT
+                                   && !sZwRandom[i]
+#endif
+                                   );
             }
         }
 #ifdef PORT
@@ -1416,6 +1459,16 @@ void TeamSel_Draw(void) {
                 const u16 *label = Bt4Costume_IsGohanSaiyaman(gTeamSel->side[i]->chara, gTeamSel->side[i]->member[gTeamSel->side[i]->cur].color) ? NULL :
                     (const u16 *)((u8 *)row + (row[1 + gTeamSel->side[i]->member[gTeamSel->side[i]->cur].color] & ~3u));
                 Bt4Costume_AttachCaption(flash, &ref, gTeamSel->side[i]->chara, gTeamSel->side[i]->member[gTeamSel->side[i]->cur].color + 1, gTeamSel->colorCount[i], label, &gTeamSel->costumeBox[i]);
+#ifdef PORT
+                if (sZwSel[i] >= 0) { /* (a custom character: its costume's name from its mod.txt, if it has one) */
+                    extern int Port_SkinCostumeName(int skin, int number, char *out, int max);
+                    extern void Bt4Costume_SetCaptionName(void *storage, const char *name);
+                    char own[128];
+                    if (Port_SkinCostumeName(sZwSel[i], gTeamSel->side[i]->member[gTeamSel->side[i]->cur].color + 1, own, sizeof(own))) {
+                        Bt4Costume_SetCaptionName(&gTeamSel->costumeBox[i], own);
+                    }
+                }
+#endif
             } else {
                 /* Native TextBox_AttachLine also clears its callback for line -1. */
                 TextBox_AttachLine(flash, &ref, 0, 0, -1, &gTeamSel->costumeBox[i]);
@@ -1497,7 +1550,7 @@ void TeamSel_Draw(void) {
                 if (gTeamSel->side[i]->cost + cost > gTeamSel->dpMax) {
                     Flash_ClipSetColor(flash, &ref, 0.4f);
                 } else if (TeamSel_IsRealChara(chara)) {
-                    Flash_ClipSetColor(flash, &ref, TeamSel_IsCharaFree(i, chara) ? 1.0f : 0.4f);
+                    Flash_ClipSetColor(flash, &ref, TS_CHIP_FREE(i, j, chara) ? 1.0f : 0.4f);
                 } else {
                     Flash_ClipSetColor(flash, &ref, 1.0f);
                 }
@@ -1517,7 +1570,7 @@ void TeamSel_Draw(void) {
                 sprintf(name2, "mc_chara_%03d", j);
                 Flash_FindLabel(flash, name, name2, &ref);
                 if (TeamSel_IsRealChara(chara)) {
-                    Flash_ClipSetColor(flash, &ref, TeamSel_IsCharaFree(i, chara) ? 1.0f : 0.4f);
+                    Flash_ClipSetColor(flash, &ref, TS_CHIP_FREE(i, j, chara) ? 1.0f : 0.4f);
                 } else {
                     Flash_ClipSetColor(flash, &ref, 1.0f);
                 }
@@ -1949,6 +2002,20 @@ f32 TeamSel_Input(s32 *result) {
                     PortZw_GridChoose(CUR_N,at);
                     break;
                 }
+                /* the CUSTOM tile opens the custom characters' reel, as in the duel's select */
+                if (CUR_CELL.id==TS_ZW && sZwCount>0 && (gPad[i].gamePressed & 0x200)) {
+                    sZwRow[CUR_N]=0;sZwCol[CUR_N]=0;sZwPick[CUR_N]=0;
+                    CUR_MEMBER.customCol=0;
+                    Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_form", 1);
+                    CUR_SIDE->mask = 1;
+                    TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_off_start");
+                    TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_on_start");
+                    CUR_SIDE->state = PORT_ST_ZW; /* (before the portrait: in the grid it is the cell's) */
+                    PortZw_SetChips(CUR_N, 0);
+                    PortZw_Hover(CUR_N, 0);
+                    Snd_PlaySe(2, 0x29);
+                    break;
+                }
             }
 #endif
                 if (gPad[i].gameRepeat & 1) {
@@ -2187,6 +2254,11 @@ f32 TeamSel_Input(s32 *result) {
                     if (CUR_MEMBER.plate <= 0) {
                         continue;
                     }
+#ifdef PORT
+                    if (sZwRandom[CUR_N]) {
+                        continue;
+                    }
+#endif
                     if (CUR_CELL.id != TS_RANDOM) {
                         TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_ok");
                         if (CUR_CELL.id == TS_CUSTOM) {
@@ -2217,7 +2289,7 @@ f32 TeamSel_Input(s32 *result) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_custom_cansel", 1);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
                     #ifdef PORT
-                    if(sZwSel[CUR_N]>=0) {
+                    if(sZwSel[CUR_N]>=0 || sZwRandom[CUR_N]) {
                         CUR_SIDE->state=sZwFrom[CUR_N];
                         TeamSel_ClipGoto(CUR_N+3,CUR_N,sZwClip[CUR_N],"fl_on_start");
                         PortZw_Hover(CUR_N,CUR_SIDE->state==PORT_ST_ZWFORM);
@@ -2268,7 +2340,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
 #ifdef PORT
-                    if(sZwSel[CUR_N]>=0){sTeamSkin[CUR_N]=PORT_SKIN_CODE(sZwSel[CUR_N],CUR_MEMBER.color);TeamSel_RequestFace(CUR_N);}
+                    if(sZwSel[CUR_N]>=0)PortZw_CostumeFace(CUR_N,CUR_MEMBER.color);
 #endif
                     Snd_PlaySe(1, 0);
                 } else if (gPad[i].gameRepeat & 2) {
@@ -2279,11 +2351,17 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
 #ifdef PORT
-                    if(sZwSel[CUR_N]>=0){sTeamSkin[CUR_N]=PORT_SKIN_CODE(sZwSel[CUR_N],CUR_MEMBER.color);TeamSel_RequestFace(CUR_N);}
+                    if(sZwSel[CUR_N]>=0)PortZw_CostumeFace(CUR_N,CUR_MEMBER.color);
 #endif
                     Snd_PlaySe(1, 0);
                 } else if (gPad[i].gamePressed & 0x200) {
                     /* the member is complete: fix the character and its item set */
+#ifdef PORT
+                    if (sZwRandom[CUR_N] && !PortZw_RollRandom(CUR_N)) {
+                        Snd_PlaySe(1, 7);
+                        continue;
+                    }
+#endif
                     CUR_SIDE->mask = 0;
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_color_ok", 1);
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_out", 1);
@@ -2299,6 +2377,7 @@ f32 TeamSel_Input(s32 *result) {
                         else memset(&CUR_ITEMS,0,sizeof(TsItemSet));
                         TeamSel_ClipGoto(CUR_N+3,CUR_N,sZwClip[CUR_N],"fl_off_start");
                         sZwSel[CUR_N]=-1;
+                        sZwRandom[CUR_N]=0;
                     } else
 #endif
                     if (CUR_SIDE->flags & TEAMSEL_SIDE_FORM) {
@@ -2322,7 +2401,15 @@ f32 TeamSel_Input(s32 *result) {
                         }
                         TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
                     } else {
+#ifdef PORT
+                        if (sZwRandom[CUR_N]) {
+                            TeamSel_ClipGoto(CUR_N + 3, CUR_N, sZwClip[CUR_N], "fl_off_start");
+                        }
+                        if (CUR_CELL.id == TS_RANDOM || sZwRandom[CUR_N]) {
+                            sZwRandom[CUR_N] = 0;
+#else
                         if (CUR_CELL.id == TS_RANDOM) {
+#endif
 #ifdef PORT
                             chara = ChrGrid_Random(gTeamSel->cells[CUR_N], gTeamSel->masterCount[CUR_N], CUR_N, TeamSel_RandomEligible, &idx);
                             if (chara < 0) {
@@ -2459,6 +2546,10 @@ f32 TeamSel_Input(s32 *result) {
                         TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_ok");
                         CUR_SIDE->cur = 0;
                         TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_on_start");
+#ifdef PORT
+                        sTeamSkin[CUR_N] = 0; /* (the portrait to come is the cell's, not the removed member's) */
+                        sZwSel[CUR_N] = -1;
+#endif
                         TeamSel_SetChips(CUR_N);
                         CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.col];
                         TeamSel_RequestFace(CUR_N);
@@ -2489,7 +2580,7 @@ f32 TeamSel_Input(s32 *result) {
             s32 forms = CUR_SIDE->state == PORT_ST_ZWFORM;
             s32 at = sZwRow[CUR_N] * 7 + sZwCol[CUR_N];
             s32 clip = forms ? TEAMSEL_CLIP_FORM_CHIP : TEAMSEL_CLIP_CUSTOM_CHIP;
-            s32 rows = (sZwCount + 6) / 7;
+            s32 rows = (PortZw_ReelCount() + 6) / 7;
 
             CUR_MEMBER.customCol = sZwCol[CUR_N]; /* (the reel's cursor: the game's clip of the chip is found by these) */
             CUR_MEMBER.form = sZwPick[CUR_N];
@@ -2533,10 +2624,13 @@ f32 TeamSel_Input(s32 *result) {
                     PortZw_Hover(CUR_N, 1);
                     CUR_SIDE->state = PORT_ST_ZWFORM;
                     Snd_PlaySe(2, 0x29);
-                } else if (at < sZwCount && TeamSel_FitsDp(CUR_N,CUR_SIDE->chara) && TeamSel_IsCharaFree(CUR_N,CUR_SIDE->chara)) { /* chosen: its capsules, then its costume, as the game does a fighter */
-                    s32 skin = forms ? sZwForm[at][sZwPick[CUR_N] < sZwForms[at] ? sZwPick[CUR_N] : 0] : sZwSkin[at];
+                } else if (at >= PortZw_ReelCount() || (at < sZwCount && !(TeamSel_FitsDp(CUR_N,CUR_SIDE->chara) && TeamSel_IsCharaFree(CUR_N,CUR_SIDE->chara)))) {
+                    Snd_PlaySe(1, 7);
+                } else { /* chosen: its capsules, then its costume, as the game does a fighter */
+                    s32 skin = at >= sZwCount ? -1 : forms ? sZwForm[at][sZwPick[CUR_N] < sZwForms[at] ? sZwPick[CUR_N] : 0] : sZwSkin[at];
 
                     sZwSel[CUR_N] = skin;
+                    sZwRandom[CUR_N] = skin < 0; /* (drawn when its costume is confirmed) */
                     sZwFrom[CUR_N] = CUR_SIDE->state;
                     sZwClip[CUR_N] = clip;
                     CUR_SIDE->flags &= ~(TEAMSEL_SIDE_FORM | TEAMSEL_SIDE_CUSTOM);
@@ -2547,7 +2641,7 @@ f32 TeamSel_Input(s32 *result) {
                         CUR_MEMBER.plate = 0;
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
-                    gTeamSel->colorCount[CUR_N] = Port_SkinCostumes(skin);
+                    gTeamSel->colorCount[CUR_N] = skin < 0 ? 2 : Port_SkinCostumes(skin);
                     CUR_MEMBER.color = 0;
                     CUR_SIDE->state = TEAMSEL_ST_PLATE;
                     Snd_PlaySe(1, 1);
@@ -2556,6 +2650,14 @@ f32 TeamSel_Input(s32 *result) {
                 Flash_GotoLabel((&gTeamSel->flash[CUR_N+3]), "fl_form", 1);
                 CUR_SIDE->mask = 1;
                 TeamSel_ClipGoto(CUR_N + 3, CUR_N, clip, "fl_off_start");
+                if (forms && PortZw_GridPick(CUR_N) < 0) { /* (they were opened from the reel) */
+                    CUR_SIDE->state = PORT_ST_ZW;
+                    TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_on_start");
+                    PortZw_SetChips(CUR_N, 0);
+                    PortZw_Hover(CUR_N, 0);
+                    Snd_PlaySe(2, 0x29);
+                    break;
+                }
                 CUR_SIDE->state=TEAMSEL_ST_GRID;
                 TeamSel_ClipGoto(CUR_N+3,CUR_N,TEAMSEL_CLIP_CHIP,"fl_on_start");
                 TeamSel_SetChips(CUR_N);

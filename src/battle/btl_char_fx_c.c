@@ -749,61 +749,117 @@ void BtlPartner_Attach(FxChr *chr, s32 res, s32 objId) {
 #ifdef PORT
 /*
  * Rush clash (actions 0xFA / 0xFC) with a partner (mi-version, clash_partner= in a new fighter's mod.txt): another
- * model trades the blows while the fighter plays its own 0x173 .. 0x175. The model's file is read with the battle's
- * first load and stays in memory; its object only exists during the clash. Its motions are the model's own:
+ * model trades the blows while the fighter plays its own 0x173 .. 0x175. The model's file (one for each partner of the
+ * side's members and of the forms they can take) is read with the battle's first load and stays in memory; its object
+ * only exists during the clash. Its motions are the model's own:
  * 0 / 1 = the blows on side 1 / 2 (looped), 2 = the winning blow. Not in TAG battles (object slots).
  * The same partner throws the opponent once a grab has connected (action 0xB7) if its model has motions 3 / 4: they
  * follow the fighter's own 0x96 / 0x98 frame by frame (the opponent hangs on the fighter's node 52).
  */
-static s32 sClashRes[2] = {-1, -1};  /* resource slot */
-static s32 sClashFile[2] = {-1, -1}; /* the model file in it */
+#define CLASH_KEPT 3 /* partners per side: the rest of the 12 resource slots are the techniques' */
+static s32 sClashRes[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}};  /* resource slot */
+static s32 sClashFile[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}}; /* the model file in it */
 static s32 sThrowMotion[2] = {-1, -1}; /* the throw motion being played, -1 = none */
 
+static s32 clashPartnerKept(s32 side, s32 res) {
+    s32 i;
+
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (res >= 0 && res == sClashRes[side][i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 s32 BtlClashPartner_IsKept(s32 res) {
-    return res >= 0 && (res == sClashRes[0] || res == sClashRes[1]);
+    return clashPartnerKept(0, res) || clashPartnerKept(1, res);
+}
+
+/* The resource slot with the partner of the side's fighter in `costume`, -1 none. */
+static s32 clashPartnerRes(s32 side, s32 costume) {
+    extern int Port_SkinClashPartnerFile(int code);
+    s32 i, file = Port_SkinClashPartnerFile(costume);
+
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (file >= 0 && sClashRes[side][i] >= 0 && sClashFile[side][i] == file) {
+            return sClashRes[side][i];
+        }
+    }
+    return -1;
+}
+
+static void clashPartnerLoad(s32 side, s32 costume) {
+    extern int Port_SkinClashPartnerFile(int code);
+    extern s32 BtlRes_RequestKept(s32 model);
+    s32 i, file = Port_SkinClashPartnerFile(costume);
+
+    if (file < 0 || clashPartnerRes(side, costume) >= 0) {
+        return;
+    }
+    for (i = 0; i < CLASH_KEPT; i++) {
+        if (sClashRes[side][i] < 0) {
+            sClashFile[side][i] = file;
+            sClashRes[side][i] = BtlRes_RequestKept(file);
+            return;
+        }
+    }
 }
 
 void BtlClashPartner_Preload(void) {
-    extern int Port_SkinClashPartnerFile(int code);
-    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), BtlRes_RequestKept(s32 model);
-    s32 side;
+    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinForms(s32 skin, s32 *out);
+    extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
+    s32 side, i, k, n, code, forms[5];
 
     for (side = 0; side < 2; side++) {
-        sClashRes[side] = -1;
-        sClashFile[side] = TagBattle_Active() ? -1 : Port_SkinClashPartnerFile(BattleSide_GetStartCostume(side));
-        if (sClashFile[side] >= 0) {
-            sClashRes[side] = BtlRes_RequestKept(sClashFile[side]);
+        for (i = 0; i < CLASH_KEPT; i++) {
+            sClashRes[side][i] = -1;
+            sClashFile[side][i] = -1;
+        }
+        if (TagBattle_Active()) {
+            continue;
+        }
+        clashPartnerLoad(side, BattleSide_GetStartCostume(side));
+        for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
+            clashPartnerLoad(side, BattleSide_GetMemberCostume(side, i));
+        }
+        for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
+            code = BattleSide_GetMemberCostume(side, i);
+            n = code >= 8 ? Port_SkinForms((code - 8) / 4, forms) : 0;
+            for (k = 0; k < n; k++) {
+                clashPartnerLoad(side, 8 + forms[k] * 4);
+            }
         }
     }
 }
 
 static s32 clashPartnerOn(FxChr *chr) {
-    return chr->player >= 0 && chr->player < 2 && chr->partner.active && sClashRes[chr->player] >= 0 &&
-           chr->partner.res == sClashRes[chr->player];
+    return chr->player >= 0 && chr->player < 2 && chr->partner.active &&
+           clashPartnerKept(chr->player, chr->partner.res);
 }
 
 /* Brings the partner in if it is not there yet, and starts one of its motions. */
 void BtlClashPartner_Play(FxChr *chr, s32 anim) {
-    extern int Port_SkinClashPartnerFile(int code);
     extern s32 BtlObj_Create(s32 type, void *res, s32 active);
     extern void *BtlRes_GetSlot(s32 number);
     s32 n = chr->player;
-    s32 id;
+    s32 id, res;
 
-    if (n < 0 || n > 1 || sClashRes[n] < 0) {
+    if (n < 0 || n > 1) {
         return;
     }
     sThrowMotion[n] = -1;
     if (!chr->partner.active) {
-        /* (the fighter may have changed since the load: member switch, transformation) */
-        if (Port_SkinClashPartnerFile(BtlMember_GetActive(chr)[1] /* costume code */) != sClashFile[n]) {
+        /* (the fighter now on the stage's: member switch, transformation) */
+        res = clashPartnerRes(n, BtlMember_GetActive(chr)[1] /* costume code */);
+        if (res < 0) {
             return;
         }
-        id = BtlObj_Create(2, BtlRes_GetSlot(sClashRes[n]), 1);
+        id = BtlObj_Create(2, BtlRes_GetSlot(res), 1);
         if (id < 0) {
             return;
         }
-        BtlPartner_Attach(chr, sClashRes[n], id);
+        BtlPartner_Attach(chr, res, id);
     }
     if (clashPartnerOn(chr)) {
         BtlPartner_PlayAnim(chr, 0x19E + anim);
@@ -821,9 +877,9 @@ void BtlClashPartner_Step(FxChr *chr, s32 loop) {
 
 /* Per cent of the clash camera's distance: further back when a partner stands in front of a fighter. */
 s32 BtlClashPartner_CameraPercent(s32 side, s32 costume) {
-    extern int Port_SkinClashCamera(int code), Port_SkinClashPartnerFile(int code);
+    extern int Port_SkinClashCamera(int code);
 
-    if (side < 0 || side > 1 || sClashRes[side] < 0 || Port_SkinClashPartnerFile(costume) != sClashFile[side]) {
+    if (side < 0 || side > 1 || clashPartnerRes(side, costume) < 0) {
         return 100;
     }
     return Port_SkinClashCamera(costume);

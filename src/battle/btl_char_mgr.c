@@ -1228,7 +1228,8 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
     }
 #ifdef BT4_TAG_TEAM_EXPANDED
     /* Raise the native limit before the mutually exclusive Potara bonuses. */
-    chr->unkD74 = chr->unkD74 < 2 ? 3 : chr->unkD74 + 1;
+    if (TagBattle_Active()) /* (mi-version) a duel keeps the game's own: 1, more in Max Power */
+        chr->unkD74 = chr->unkD74 < 2 ? 3 : chr->unkD74 + 1;
 #endif
     if (BtlMember_HasAbility(chr, 3)) {
         chr->unkD74 += 2;

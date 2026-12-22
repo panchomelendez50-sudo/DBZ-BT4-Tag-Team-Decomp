@@ -551,6 +551,8 @@ s32 ChrGrid_IsSelectable(ChrGridCell *cells, s32 index) {
 #ifdef PORT
 /* The three grid types share the disc cell layout. Copy each cell so the menu
    aliases do not depend on the compiler's struct aliasing rules. */
+static s32 sGridRandomTotal;
+
 s32 ChrGrid_Random(const void *grid, s32 count, s32 side, s32 (*eligible)(s32, s32), s32 *pickedCell) {
     extern int Port_RosterRoll(int count), Port_NetSession(void), Port_TagNetwork(void);
     const u8 *bytes = grid;
@@ -575,6 +577,10 @@ s32 ChrGrid_Random(const void *grid, s32 count, s32 side, s32 (*eligible)(s32, s
             candidates[total++] = id;
         }
     }
+    if (pickedCell == NULL) { /* (ChrGrid_RandomCount: only how many there are) */
+        sGridRandomTotal = total;
+        return -1;
+    }
     if (total == 0)
         return -1;
     if (Port_NetSession() || Port_TagNetwork() || getenv("BT3_SEED"))
@@ -584,6 +590,12 @@ s32 ChrGrid_Random(const void *grid, s32 count, s32 side, s32 (*eligible)(s32, s
     i = candidates[i];
     *pickedCell = source[i];
     return i;
+}
+
+/* (mi-version) How many fighters ChrGrid_Random draws from. */
+s32 ChrGrid_RandomCount(const void *grid, s32 count, s32 side, s32 (*eligible)(s32, s32)) {
+    ChrGrid_Random(grid, count, side, eligible, NULL);
+    return sGridRandomTotal;
 }
 #endif
 

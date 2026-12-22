@@ -9059,6 +9059,38 @@ static int skin_as(int skin, int chara) {
     return -1;
 }
 
+/* (mi-version) The lowest skin of the family (fighters tied together by transformations) `skin` belongs to: two skins
+   with the same one are the same fighter for a team. */
+int Port_SkinFamily(int skin) {
+    static uint8_t in[MAX_MODS];
+    int i, k, grew = 1, low = skin;
+
+    if (skin_mod(skin) == NULL) {
+        return skin;
+    }
+    memset(in, 0, sizeof(in));
+    in[sSkin[skin]] = 1;
+    while (grew) {
+        grew = 0;
+        for (i = 0; i < sSkinCount; i++) {
+            for (k = 0; k < 4; k++) {
+                int to = trans_mod(&sMod[sSkin[i]], k);
+
+                if (to >= 0 && in[to] != in[sSkin[i]]) {
+                    in[to] = in[sSkin[i]] = 1;
+                    grew = 1;
+                }
+            }
+        }
+    }
+    for (i = 0; i < sSkinCount; i++) {
+        if (in[sSkin[i]] && i < low) {
+            low = i;
+        }
+    }
+    return low;
+}
+
 int Port_SkinCount(void) {
     extern int Port_TagNetwork(void), PortZw_NetActive(void);
 
@@ -10189,6 +10221,16 @@ static void form_skin_keep(uint32_t param, const int *skins, const int *partners
     }
     for (k = 0; k < 3; k++) {
         sFormSkin[i].partner[k] = partners != NULL ? (int16_t)partners[k] : -2;
+    }
+}
+
+/* (mi-version) No form of the fighter with this parameter block leads to a mod: a model file of the disc was bound to an
+   address a mod's block may have had before. */
+void Port_FormSkinClear(uint32_t param) {
+    FormSkin *form = form_skin_get(param);
+
+    if (form != NULL) {
+        memset(form, 0, sizeof(*form));
     }
 }
 

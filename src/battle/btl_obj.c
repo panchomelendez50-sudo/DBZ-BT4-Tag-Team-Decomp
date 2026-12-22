@@ -499,6 +499,11 @@ void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
         if (id >= 0 && id < BTL_OBJ_MAX) {
             Port_SkillRewrite(res->file[0].id, (u16 **)((u8 *)obj + 0xBC), skillText[id], 12000);
         }
+    } else {
+        /* (mi-version) A fighter of the disc: forget the mod forms noted for the fighter whose parameter block was at
+           this address before, or its own transformations lead to that mod (voice, portrait, HUD, music). */
+        extern void Port_FormSkinClear(void *param);
+        Port_FormSkinClear(*(void **)((u8 *)obj + 0x91C));
     }
 #endif
     BtlObj_InitChains(obj);

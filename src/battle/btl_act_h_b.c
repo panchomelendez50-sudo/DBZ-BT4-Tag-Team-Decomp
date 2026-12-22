@@ -2940,7 +2940,7 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
         }
     }
 #ifdef BT4_TAG_TEAM_EXPANDED
-    if ((mask & 0x100000) && !BtlDecide_AllowsSmashVanish(chr))
+    if ((mask & 0x100000) && TagBattle_Active() && !BtlDecide_AllowsSmashVanish(chr))
         mask &= ~0x100000;
 #endif
     if (mask & 0x100000) {
@@ -2950,12 +2950,15 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
             return ret;
         }
 #ifdef BT4_TAG_TEAM_EXPANDED
-        if (BtlDecide_SmashVanish(chr))
-            return 1;
-        if (chr->unkD70 >= chr->unkD74 &&
-            (BtlParam_GetFlags3(chr) & 0x1000) && !BtlChar_TestMemberUnk70(chr))
-            return BtlAct_QueueComboFinish(chr);
-#else
+        /* (mi-version) The directed version is Tag Team's; without the game's own below a duel had no pursuit at all. */
+        if (TagBattle_Active()) {
+            if (BtlDecide_SmashVanish(chr))
+                return 1;
+            if (chr->unkD70 >= chr->unkD74 &&
+                (BtlParam_GetFlags3(chr) & 0x1000) && !BtlChar_TestMemberUnk70(chr))
+                return BtlAct_QueueComboFinish(chr);
+        } else
+#endif
         if (chr->unkD70 < chr->unkD74) {
             if (BtlParam_GetFlags2(chr) & 0x2000) {
                 BtlColl_AddActionBit(chr, 0x5C);
@@ -2982,7 +2985,6 @@ s32 BtlDecide_Attack(BtlActIChr *chr, s32 mask) {
                 return ret;
             }
         }
-#endif
     }
     if ((mask & 0x400) && TEST(0x5F)) {
         BtlAct_SetQueue(chr, 0, 0x67);
