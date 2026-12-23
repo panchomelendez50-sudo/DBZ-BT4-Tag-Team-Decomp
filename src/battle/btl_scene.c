@@ -1,5 +1,9 @@
 extern int TagBattle_Active(void);
 #include "common.h"
+#ifdef PORT
+#include <stdio.h>
+static void cineStageReset(void);
+#endif
 #include "battle/battle.h"
 #include "battle/tag_team_native.h"
 #include "battle/battle_setup.h"
@@ -191,6 +195,9 @@ void BtlScene_PostUpdate(void) {
 void BtlScene_Reset(s32 mode) {
     EftCam_Clear();
     BtlScene_ClearStageChangeRequest();
+#ifdef PORT
+    cineStageReset();
+#endif
     gBtlScene->randState = 0;
     switch (mode) {
     case 0:
@@ -596,6 +603,92 @@ s32 BtlScene_IsStageChangeRequested(void) {
     return 0;
 }
 
+#ifdef PORT
+/* mi-version: a technique that can destroy the stage and goes on with a cinematic destroys it when the cinematic ends,
+   not when it lands. One entry per attacker. */
+#define CINE_STAGE_WAIT 6    /* frames for the cinematic to start after the hit; without one the hit destroys the stage */
+#define CINE_STAGE_RETRY 90  /* frames to wait for the file jobs that are still running at the end */
+#define CINE_STAGE_WHITE 30  /* of them, those the screen stays white */
+
+static struct {
+    s8 armed; /* the cinematic is playing */
+    s8 hit;   /* the hit landed: frames left for the cinematic to start */
+    s8 ended; /* the cinematic is over: frames left to change the stage */
+    s32 atk;
+    s32 def;
+} sCineStage[8];
+
+static void cineStageReset(void) {
+    memset(sCineStage, 0, sizeof(sCineStage));
+}
+
+/* 1 when the hit of objId is left to the cinematic. */
+static s32 cineStageHit(s32 objId, s32 target) {
+    extern s32 BtlSuper_MayPlayCinematic(s32 objId);
+    s32 side = BtlSuper_MayPlayCinematic(objId);
+
+    if (side < 0 || side >= 8) {
+        return 0;
+    }
+    if (!sCineStage[side].armed && sCineStage[side].hit == 0) {
+        sCineStage[side].hit = CINE_STAGE_WAIT;
+        sCineStage[side].atk = objId;
+        sCineStage[side].def = target;
+    }
+    return 1;
+}
+
+/* Per frame. */
+static void cineStageUpdate(s32 canDestroy) {
+    extern s32 BtlChar_GetCount(void);
+    extern s32 BtlStage_GetChangeTarget(void);
+    extern s32 BtlLoad_RequestStageChange(s32 stage);
+    extern s32 BtlSuper_StageCinematic(s32 side, s32 *atkObj, s32 *defObj);
+    extern s32 BtlSuper_AnyCinematic(void);
+    extern void Fade_Start(s32 idx, s32 dir, f32 seconds);
+    s32 i;
+    s32 now;
+    s32 stage;
+
+    if (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING)) {
+        return;
+    }
+    for (i = 0; i < 8 && i < BtlChar_GetCount(); i++) {
+        now = BtlSuper_StageCinematic(i, &sCineStage[i].atk, &sCineStage[i].def);
+        if (now == 1) {
+            sCineStage[i].armed = 1;
+            sCineStage[i].hit = 0;
+            sCineStage[i].ended = 0;
+            continue;
+        }
+        if (sCineStage[i].armed) {
+            sCineStage[i].armed = 0;
+            /* Already on this frame: the stage change starts from its own opaque white and ends every effect, the
+               white screen of the technique among them, so the fight is not seen between the two. */
+            sCineStage[i].ended = CINE_STAGE_RETRY;
+        }
+        if (sCineStage[i].hit > 0 && now != 2 && --sCineStage[i].hit == 0) {
+            sCineStage[i].ended = 2;
+        }
+        if (sCineStage[i].ended <= 0) {
+            continue;
+        }
+        sCineStage[i].ended--;
+        stage = BtlStage_GetChangeTarget();
+        if (!canDestroy || stage < 0 || stage == Battle_GetStage() ||
+            !BtlCharApi_IsTargetBelowHalfHp(sCineStage[i].atk, sCineStage[i].def)) {
+            sCineStage[i].ended = 0;
+        } else if (!BtlSuper_AnyCinematic() && BtlLoad_RequestStageChange(stage)) {
+            cineStageReset();
+            fprintf(stderr, "bt4: the stage is destroyed after the cinematic: %d\n", stage);
+            return;
+        } else if (sCineStage[i].ended >= CINE_STAGE_RETRY - CINE_STAGE_WHITE && !TagBattle_Active()) {
+            Fade_Start(2, 1, 1.0f);
+        }
+    }
+}
+#endif
+
 /* Drops the stage change request. */
 void BtlScene_ClearStageChangeRequest(void) {
     gBtlScene->flags &= ~1;
@@ -646,6 +739,9 @@ void BtlScene_CheckStageChange(void) {
         canDestroy = canDestroy && nextStage >= 0;
     }
 #endif
+#ifdef PORT
+    cineStageUpdate(canDestroy);
+#endif
     for (i = 0; i < list->count; i++) {
         rec = &list->rec[i];
         hit = 0;
@@ -660,6 +756,12 @@ void BtlScene_CheckStageChange(void) {
 #endif
                 if (target >= 0 && BtlCharApi_CanTechniqueFinish(rec->objId, target)) hit = 2;
             }
+#ifdef PORT
+            if (hit == 1 && (attr & 3) == 1 && (!(attr & 0x4000) || (rec->flags & 0x10)) &&
+                cineStageHit(rec->objId, target)) {
+                hit = 0;
+            }
+#endif
             if (hit != 0) {
                 if ((attr & 3) == 1) {
                     if (attr & 0x4000) {

@@ -2957,6 +2957,73 @@ void BtlAct_SuperRushFinishHandler(ActGChr *chr, s32 phase) {
     }
 }
 
+#ifdef PORT
+/* mi-version, for BtlScene_CheckStageChange: the cinematic of a technique with flag A 0x200000 (it can destroy the
+   stage). 1 while fighter `side` plays it as the attacker, with the object ids of both; 2 while it is about to start. */
+s32 BtlSuper_StageCinematic(s32 side, s32 *atkObj, s32 *defObj) {
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    ActGChr *chr = BtlChar_Get(side);
+    ActGChr *def;
+    s32 action;
+
+    if (chr == NULL) {
+        return 0;
+    }
+    action = BtlAct_GetCurrent(chr);
+    if (action < 0x12A || action > 0x12F) {
+        return BtlChar_TestFlag(chr, 0x72) || BtlChar_TestFlag(chr, 0x73) ? 2 : 0;
+    }
+    if (!(BtlSuper_GetFlagsA(chr, BtlAct_GetCurrentClass(chr)) & 0x200000)) {
+        return 0;
+    }
+    *atkObj = chr->objId;
+    *defObj = BtlCharApi_GetOpponentObjId(chr->objId);
+    if (action >= 0x12D && (def = BtlChar_Get(chr->thr.defSide)) != NULL) {
+        *defObj = def->objId;
+    }
+    return 1;
+}
+
+/* Whether any fighter is in the cinematic of a technique, on either side of it. */
+s32 BtlSuper_AnyCinematic(void) {
+    extern s32 BtlChar_GetCount(void);
+    s32 i;
+
+    for (i = 0; i < BtlChar_GetCount(); i++) {
+        s32 action = BtlAct_GetCurrent(BtlChar_Get(i));
+
+        if ((action >= 0x12A && action <= 0x12F) || (action >= 0x133 && action <= 0x135) ||
+            (action >= 0x139 && action <= 0x13B)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Whether the technique `chr` is using can go on with a cinematic when it lands (the two flags of the function above:
+   a throw, a catch, or a beam with a closing animation). */
+s32 BtlSuper_MayPlayCinematic(s32 objId) {
+    extern ActGChr *BtlChar_FindByObjId(s32 objId);
+    extern s32 BtlSuper_GetReact(ActGChr *chr, s32 slot);
+    extern s32 BtlSuper_GetType(ActGChr *chr, s32 slot);
+    ActGChr *chr = BtlChar_FindByObjId(objId);
+    s32 slot;
+
+    if (chr == NULL || !BtlAct_IsTechniqueId(BtlAct_GetCurrent(chr))) {
+        return -1;
+    }
+    slot = BtlAct_GetCurrentClass(chr);
+    if (slot < 2 || slot > 4) {
+        return -1;
+    }
+    if (BtlSuper_IsThrow(chr, slot) || BtlSuper_GetType(chr, slot) == 7 || BtlSuper_GetReact(chr, slot) == 0x1D ||
+        BtlSuper_GetReact(chr, slot) == 0x1E) {
+        return chr->player;
+    }
+    return -1;
+}
+#endif
+
 /*
  * Actions 0x133..0x135 (queued for hit reactions 0x1D and 0x1E, slot from the throw block): the victim of a rush
  * technique that catches without a sequence. Animation 0x16; with throw block unk44 (reaction 0x1E) it loops, with
