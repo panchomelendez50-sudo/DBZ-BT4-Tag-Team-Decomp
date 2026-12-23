@@ -1157,7 +1157,8 @@ void BtlThrow_BreakStage(FxChr *chr) {
 
 /* scene_fit1..3= in the mod.txt: the hit sequence of a throw made for an opponent of one height, fitted to the one it has.
    Returns the technique (0..2), or -1 outside of it; fit = the height, the opponent's distance in front of the fighter,
-   the first and last frame of the shot that shows them holding the partner's model, the frame that model is back at. */
+   the first and last frame of the shot that shows them holding the partner's model, the frame that model is back at,
+   how high that opponent's hips are (0: not given). */
 static s32 throwSceneFit(FxChr *chr, f32 *fit, f32 *height) {
     extern int Port_SkinSceneFit(int code, int n, float *fit);
     extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
@@ -1171,11 +1172,24 @@ static s32 throwSceneFit(FxChr *chr, f32 *fit, f32 *height) {
     return *height > 1.0f ? n : -1;
 }
 
-/* How far up the partner's model goes, so that its bottom rests on the opponent's hands (a tall one's are bigger, too:
-   1.35). Not in the shots between, which are the fighter's own. */
+/* The opponent hangs by the hips from the fighter's node 52: a giant would stand waist-deep in the ground, a child in the
+   air. holdPos goes up or down so that the feet are where those of the opponent it was made for are. */
+void BtlThrow_FitHold(s32 holderId, f32 heldRootY, f32 heldNodeY, f32 *holdY) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(holderId);
+    f32 fit[6];
+    f32 height;
+
+    if (chr != NULL && throwSceneFit(chr, fit, &height) >= 0 && fit[5] > 0.0f) {
+        *holdY -= (heldRootY - heldNodeY) - fit[5];
+    }
+}
+
+/* How far up the partner's model goes, so that its bottom rests on the opponent's hands (they do not grow quite as the
+   height does). Not in the shots between, which are the fighter's own. */
 static f32 throwPartnerLift(FxChr *chr) {
     extern f32 BtlCharApi_GetChargedUnkC78(s32 objId);
-    f32 fit[5];
+    f32 fit[6];
     f32 height;
     f32 time;
 
@@ -1186,7 +1200,7 @@ static f32 throwPartnerLift(FxChr *chr) {
     if (time >= fit[3] + 1.0f && time < fit[4]) {
         return 0.0f;
     }
-    return (height - fit[0]) * (height > fit[0] ? 1.35f : 1.0f);
+    return (height - fit[0]) * (height > fit[0] ? 1.15f : 1.6f);
 }
 
 /* The scene's camera (its position, relative to the fighter): in that one shot, as far from the opponent's feet as they
@@ -1194,7 +1208,7 @@ static f32 throwPartnerLift(FxChr *chr) {
 void BtlThrow_FitCamera(s32 objId, f32 time, f32 *pos) {
     extern FxChr *BtlChar_FindByObjId(s32 objId);
     FxChr *chr = BtlChar_FindByObjId(objId);
-    f32 fit[5];
+    f32 fit[6];
     f32 height;
 
     if (chr == NULL || throwSceneFit(chr, fit, &height) < 0 || time < fit[2] || time >= fit[3] + 1.0f) {
@@ -1202,7 +1216,11 @@ void BtlThrow_FitCamera(s32 objId, f32 time, f32 *pos) {
     }
     height /= fit[0];
     pos[0] *= height;
-    pos[1] *= height;
+    if (height > 1.0f) { /* (from lower down, to see more than the head and arms of a giant) */
+        pos[1] = pos[1] * height + fit[5] * (height < 2.0f ? height - 1.0f : 1.0f);
+    } else { /* (the hips are 3 above the scene's origin) */
+        pos[1] = (pos[1] - fit[5] + 3.0f) * height + fit[5] - 3.0f;
+    }
     pos[2] = (pos[2] + fit[1]) * height - fit[1];
 }
 

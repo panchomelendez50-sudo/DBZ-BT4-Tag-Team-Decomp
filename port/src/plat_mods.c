@@ -182,7 +182,7 @@ typedef struct Mod {
     float fallBreak[3];        /* fall_break1..3=distance[,start]: in the hit sequence of that shot or throw, the animation
                                   event 0x4000 breaks every breakable stage object that near the opponent, all at once */
     float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
-    float sceneFit[3][5];      /* scene_fit1..3=height,distance,from,to,back: the hit sequence of a throw made for an opponent
+    float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
                                   that tall and that far in front; for others the partner's model goes up or down to their
                                   hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
@@ -928,7 +928,8 @@ static void read_settings(Mod *m) {
             m->fallBreakStart[line[10] - '1'] = r > 0.0f ? (r > 3000.0f ? 3000.0f : r) : 0.0f;
         } else if (strncmp(line, "scene_fit", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
             float *t = m->sceneFit[line[9] - '1'];
-            if (sscanf(v, "%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4]) != 5 || !(t[0] >= 1.0f)) {
+            t[5] = 0.0f;
+            if (sscanf(v, "%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) < 5 || !(t[0] >= 1.0f)) {
                 t[0] = 0.0f;
             }
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
@@ -1061,8 +1062,8 @@ static void write_settings(const Mod *m) {
             fprintf(fp, "fall_break%d=%g\n", k + 1, m->fallBreak[k]);
         }
         if (m->sceneFit[k][0] > 0.0f) {
-            fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
-                    m->sceneFit[k][3], m->sceneFit[k][4]);
+            fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
+                    m->sceneFit[k][3], m->sceneFit[k][4], m->sceneFit[k][5]);
         }
     }
     for (k = 0; k < 4; k++) {
@@ -14002,7 +14003,7 @@ int Port_SkinFallBreak(int code, int n) {
     return m != NULL && m->fallBreak[n] > 0.0f ? (int)(m->fallBreak[n] * 1000.0f) : 0;
 }
 
-/* scene_fit1..3=: 1 with the five values of technique n (0..2). */
+/* scene_fit1..3=: 1 with the six values of technique n (0..2). */
 int Port_SkinSceneFit(int code, int n, float *fit) {
     Mod *m;
     int i;
@@ -14015,7 +14016,7 @@ int Port_SkinSceneFit(int code, int n, float *fit) {
     if (m == NULL || !(m->sceneFit[n][0] > 0.0f)) {
         return 0;
     }
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < 6; i++) {
         fit[i] = m->sceneFit[n][i];
     }
     return 1;
