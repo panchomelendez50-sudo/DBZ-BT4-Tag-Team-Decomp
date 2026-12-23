@@ -3016,7 +3016,7 @@ s32 BtlSuper_MayPlayCinematic(s32 objId) {
     if (slot < 2 || slot > 4) {
         return -1;
     }
-    if (BtlSuper_IsThrow(chr, slot) || BtlSuper_GetType(chr, slot) == 7 || BtlSuper_GetReact(chr, slot) == 0x1D ||
+    if (BtlSuper_IsThrow((void *)chr, slot) || BtlSuper_GetType(chr, slot) == 7 || BtlSuper_GetReact(chr, slot) == 0x1D ||
         BtlSuper_GetReact(chr, slot) == 0x1E) {
         return chr->player;
     }
