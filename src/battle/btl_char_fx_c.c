@@ -1155,6 +1155,57 @@ void BtlThrow_BreakStage(FxChr *chr) {
     }
 }
 
+/* scene_fit1..3= in the mod.txt: the hit sequence of a throw made for an opponent of one height, fitted to the one it has.
+   Returns the technique (0..2), or -1 outside of it; fit = the height, the opponent's distance in front of the fighter,
+   the first and last frame of the shot that shows them holding the partner's model, the frame that model is back at. */
+static s32 throwSceneFit(FxChr *chr, f32 *fit, f32 *height) {
+    extern int Port_SkinSceneFit(int code, int n, float *fit);
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    extern f32 BtlCharApi_GetHeight(s32 objId);
+    s32 n = BtlAct_GetCurrent(chr) - 0x12D;
+
+    if (n < 0 || n > 2 || !Port_SkinSceneFit(BtlMember_GetActive(chr)[1], n, fit)) {
+        return -1;
+    }
+    *height = BtlCharApi_GetHeight(BtlCharApi_GetOpponentObjId(chr->objId));
+    return *height > 1.0f ? n : -1;
+}
+
+/* How far up the partner's model goes, so that its bottom rests on the opponent's hands (a tall one's are bigger, too:
+   1.35). Not in the shots between, which are the fighter's own. */
+static f32 throwPartnerLift(FxChr *chr) {
+    extern f32 BtlCharApi_GetChargedUnkC78(s32 objId);
+    f32 fit[5];
+    f32 height;
+    f32 time;
+
+    if (throwSceneFit(chr, fit, &height) < 0) {
+        return 0.0f;
+    }
+    time = BtlCharApi_GetChargedUnkC78(chr->objId);
+    if (time >= fit[3] + 1.0f && time < fit[4]) {
+        return 0.0f;
+    }
+    return (height - fit[0]) * (height > fit[0] ? 1.35f : 1.0f);
+}
+
+/* The scene's camera (its position, relative to the fighter): in that one shot, as far from the opponent's feet as they
+   are tall. */
+void BtlThrow_FitCamera(s32 objId, f32 time, f32 *pos) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+    f32 fit[5];
+    f32 height;
+
+    if (chr == NULL || throwSceneFit(chr, fit, &height) < 0 || time < fit[2] || time >= fit[3] + 1.0f) {
+        return;
+    }
+    height /= fit[0];
+    pos[0] *= height;
+    pos[1] *= height;
+    pos[2] = (pos[2] + fit[1]) * height - fit[1];
+}
+
 void BtlFallShot_Hold(s32 objId) {
     extern FxChr *BtlChar_FindByObjId(s32 objId);
     FxChr *chr = BtlChar_FindByObjId(objId);
@@ -1238,7 +1289,19 @@ void BtlPartner_Update(FxChr *chr) {
         obj = BtlChar_GetObj(chr);
         pos = &obj->pos;
         partner = BtlObj_Get(p->objId);
+#ifdef PORT
+        {
+            Vec4 lifted;
+
+            Vec4_Copy(&lifted, pos);
+            if (!clashPartnerOn(chr)) {
+                lifted.y -= throwPartnerLift(chr);
+            }
+            BtlFxObj_Place(partner, &lifted, &obj->rot);
+        }
+#else
         BtlFxObj_Place(partner, pos, &obj->rot);
+#endif
         BtlObj_SaveNodePositions(partner, 0);
         BtlObjAnim_SamplePose(partner);
         BtlObjAnim_UpdateEvents(partner);

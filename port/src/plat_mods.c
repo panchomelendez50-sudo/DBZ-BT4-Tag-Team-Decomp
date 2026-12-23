@@ -182,6 +182,9 @@ typedef struct Mod {
     float fallBreak[3];        /* fall_break1..3=distance[,start]: in the hit sequence of that shot or throw, the animation
                                   event 0x4000 breaks every breakable stage object that near the opponent, all at once */
     float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
+    float sceneFit[3][5];      /* scene_fit1..3=height,distance,from,to,back: the hit sequence of a throw made for an opponent
+                                  that tall and that far in front; for others the partner's model goes up or down to their
+                                  hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -923,6 +926,11 @@ static void read_settings(Mod *m) {
             float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
             m->fallBreak[line[10] - '1'] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
             m->fallBreakStart[line[10] - '1'] = r > 0.0f ? (r > 3000.0f ? 3000.0f : r) : 0.0f;
+        } else if (strncmp(line, "scene_fit", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
+            float *t = m->sceneFit[line[9] - '1'];
+            if (sscanf(v, "%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4]) != 5 || !(t[0] >= 1.0f)) {
+                t[0] = 0.0f;
+            }
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
             int n = line[14] - '1';
             char *c;
@@ -1051,6 +1059,10 @@ static void write_settings(const Mod *m) {
             fprintf(fp, "fall_break%d=%g,%g\n", k + 1, m->fallBreak[k], m->fallBreakStart[k]);
         } else if (m->fallBreak[k] > 0.0f) {
             fprintf(fp, "fall_break%d=%g\n", k + 1, m->fallBreak[k]);
+        }
+        if (m->sceneFit[k][0] > 0.0f) {
+            fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
+                    m->sceneFit[k][3], m->sceneFit[k][4]);
         }
     }
     for (k = 0; k < 4; k++) {
@@ -13988,6 +14000,25 @@ int Port_SkinFallBreak(int code, int n) {
     ensure();
     m = skin_mod((code - 8) / 4);
     return m != NULL && m->fallBreak[n] > 0.0f ? (int)(m->fallBreak[n] * 1000.0f) : 0;
+}
+
+/* scene_fit1..3=: 1 with the five values of technique n (0..2). */
+int Port_SkinSceneFit(int code, int n, float *fit) {
+    Mod *m;
+    int i;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !(m->sceneFit[n][0] > 0.0f)) {
+        return 0;
+    }
+    for (i = 0; i < 5; i++) {
+        fit[i] = m->sceneFit[n][i];
+    }
+    return 1;
 }
 
 /* Its second value: how far from the attacker the second step of the sequence breaks the stage. */
