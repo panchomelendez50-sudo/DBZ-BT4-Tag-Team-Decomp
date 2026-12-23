@@ -860,6 +860,14 @@ static int load_mod(Mod *m, const char *dir, const char *name) {
 }
 
 /* ------------------------------------------------------------------------------------------------- mod.txt */
+/* A number of mod.txt. Not atof(): the host's returns its result in the float unit, which this software-float code does
+   not read (port_libm.h); sscanf leaves it in memory. */
+static float read_number(const char *s) {
+    float f = 0.0f;
+
+    return sscanf(s, "%f", &f) == 1 ? f : 0.0f;
+}
+
 static void read_settings(Mod *m) {
     char path[600], line[256];
     FILE *fp;
@@ -893,7 +901,7 @@ static void read_settings(Mod *m) {
             snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
             m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
         } else if (strncmp(line, "charge_fire_size", 16) == 0 && line[16] >= '1' && line[16] <= '3' && line[17] == '\0') {
-            float f = (float)atof(v);
+            float f = read_number(v);
             m->fireSize[line[16] - '1'] = f > 1.0f ? (f > 30.0f ? 30.0f : f) : 0.0f;
         } else if (strncmp(line, "trans_cut", 9) == 0 && line[9] >= '1' && line[9] <= '4' && line[10] == '\0') {
             float *t = m->transCut[line[9] - '1'];
@@ -902,7 +910,7 @@ static void read_settings(Mod *m) {
                        &t[8], &t[9], &t[10], &t[11], &t[12]) == 13;
         } else if (strncmp(line, "fall_from", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
             const char *c = strchr(v, ',');
-            float f = (float)atof(v), r = c != NULL ? (float)atof(c + 1) : 0.0f;
+            float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
             int n = line[9] - '1';
 
             m->fallFrom[n] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;

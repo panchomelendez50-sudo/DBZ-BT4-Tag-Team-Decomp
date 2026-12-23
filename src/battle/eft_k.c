@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include <stdio.h>
+#endif
 #include "battle/eft_k.h"
 
 /*
@@ -2351,7 +2354,7 @@ static void rushShotFallLog(EftRushShotWork *w, EftTechArg *arg, EftTask *task, 
     Vec4 opp;
 
     BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &opp);
-    printf("bt4: falling shot %s: at %.0f %.0f %.0f, opponent %.0f %.0f %.0f, locked %d, hidden %d, task %x, result %x, shot %x\n", what,
+    fprintf(stderr, "bt4: falling shot %s: at %.0f %.0f %.0f, opponent %.0f %.0f %.0f, locked %d, hidden %d, task %x, result %x, shot %x\n", what,
            w->pos.x, w->pos.y, w->pos.z, opp.x, opp.y, opp.z, BtlCharApi_IsLockedOn(arg->objId),
            BtlCharApi_IsSightBlocked(arg->objId), (unsigned)task->flags, (unsigned)task->hit, (unsigned)w->flags);
 }
