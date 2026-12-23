@@ -835,9 +835,9 @@ static void clashPartnerLoad(s32 side, s32 costume) {
 }
 
 void BtlClashPartner_Preload(void) {
-    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinForms(s32 skin, s32 *out);
+    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinReachable(s32 skin, s32 *out, s32 max);
     extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
-    s32 side, i, k, n, code, forms[5];
+    s32 side, i, k, n, code, forms[8];
 
     for (side = 0; side < 2; side++) {
         for (i = 0; i < CLASH_KEPT; i++) {
@@ -853,9 +853,10 @@ void BtlClashPartner_Preload(void) {
         }
         for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
             code = BattleSide_GetMemberCostume(side, i);
-            n = code >= 8 ? Port_SkinForms((code - 8) / 4, forms) : 0;
+            /* (the base it can go back to and the forms of its forms too; in the member's costume, which they keep) */
+            n = code >= 8 ? Port_SkinReachable((code - 8) / 4, forms, 8) : 0;
             for (k = 0; k < n; k++) {
-                clashPartnerLoad(side, 8 + forms[k] * 4);
+                clashPartnerLoad(side, 8 + forms[k] * 4 + (code & 3));
             }
         }
     }

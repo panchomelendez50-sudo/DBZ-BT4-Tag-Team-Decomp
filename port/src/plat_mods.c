@@ -15903,6 +15903,33 @@ int Port_SkinForms(int skin, uint32_t outAddr) {
     return n;
 }
 
+/* Every skin a warrior skin can turn into during a battle, "back to base" and the forms of its forms included, the
+   nearest first, itself left out; up to `max`, their count. */
+int Port_SkinReachable(int skin, uint32_t outAddr, int max) {
+    int32_t *out = (int32_t *)(uintptr_t)outAddr;
+    int at, k, i, n = 0;
+
+    ensure();
+    for (at = -1; at < n; at++) {
+        Mod *m = skin_mod(at < 0 ? skin : out[at]);
+
+        for (k = 0; m != NULL && k < 4 && n < max; k++) {
+            int mi = m->trName[k][0] != '\0' ? mod_by_name(m->trName[k]) : -1;
+            int sk = mi >= 0 ? skin_of_mod(mi) : -1;
+
+            if (sk < 0 || sk == skin) {
+                continue;
+            }
+            for (i = 0; i < n && out[i] != sk; i++) {
+            }
+            if (i == n) {
+                out[n++] = sk;
+            }
+        }
+    }
+    return n;
+}
+
 /* A chip (5504 bytes, as Port_ModChip makes one) made the shape of the character select's: the game's chips draw their
    face in x 8..55, y 12..51 of the 64 x 64 picture, the rest see-through (the reel's frame sits round that). */
 static void chip_to_reel(uint8_t *o) {
