@@ -1080,6 +1080,15 @@ s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
     return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
 }
 
+/* fall_break1..3= of the fighter's mod.txt, 0 without it. */
+f32 BtlFallShot_BreakRadius(s32 objId, s32 slot) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    extern int Port_SkinFallBreak(int code, int n);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    return chr != NULL ? Port_SkinFallBreak(BtlMember_GetActive(chr)[1], slot - 2) / 1000.0f : 0.0f;
+}
+
 void BtlFallShot_Hold(s32 objId) {
     extern FxChr *BtlChar_FindByObjId(s32 objId);
     FxChr *chr = BtlChar_FindByObjId(objId);

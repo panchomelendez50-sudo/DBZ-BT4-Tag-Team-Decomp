@@ -2488,6 +2488,31 @@ static void rushShotFallGround(EftRushShotWork *w, EftTechArg *arg) {
     BtlCharApi_RumbleNear(&pos, 100.0f, 1000.0f, 1.0f, 0.3f);
     fprintf(stderr, "bt4: falling shot ground: at %.0f %.0f %.0f, effect %d\n", pos.x, pos.y, pos.z, fx);
 }
+
+#define EFT_RUSHSHOT_FALL_BROKE 0x2000000 /* the explosion of its hit sequence has broken the stage */
+
+/* fall_break1..3= in the mod.txt: at the event 0x4000 of the hit sequence (its explosion) every stage object that near
+   the opponent breaks at once. */
+static void rushShotFallBreak(EftRushShotWork *w, EftTechArg *arg) {
+    extern f32 BtlFallShot_BreakRadius(s32 objId, s32 slot);
+    extern s32 BtlStage_BreakAround(s32 objId, Vec4 *pos, f32 radius);
+    Vec4 pos;
+    f32 radius;
+    s32 count;
+
+    if (!(w->flags & EFT_RUSHSHOT_CONNECTED) || (w->flags & EFT_RUSHSHOT_FALL_BROKE) ||
+        !BtlCharApi_ObjTestAttr(arg->objId, 0x4000)) {
+        return;
+    }
+    radius = BtlFallShot_BreakRadius(arg->objId, arg->slot);
+    if (!(radius > 0.0f)) {
+        return;
+    }
+    w->flags |= EFT_RUSHSHOT_FALL_BROKE;
+    BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 3, &pos);
+    count = BtlStage_BreakAround(arg->objId, &pos, radius);
+    fprintf(stderr, "bt4: falling shot breaks: %d objects within %.0f of %.0f %.0f %.0f\n", count, radius, pos.x, pos.y, pos.z);
+}
 #endif
 
 /* Update callback. */
@@ -2588,6 +2613,7 @@ void EftRushShot_Update(EftTask *task) {
             }
         }
     }
+    rushShotFallBreak(w, arg);
 #endif
     EftRushShot_UpdateAttached(task);
     if (EftShot_TestBits(arg->objId, 0x400)) {
