@@ -39,6 +39,7 @@ static uint32_t sPresentationObject;
 #include "gs_texpack.h" /* texture packs (replacement textures) */
 #include "menu_text.h"  /* editable labels in the original menu texture slots */
 #include "menu_labels.h"      /* European menu art and native language selector pictures */
+#include "gs_perf.h"          /* BT4_PERF_LOG */
 #include "mods.h"             /* the look script mods ask for (bt3.look) */
 #include "tag_menu_movie.h"
 #include "../../../include/hud_placement.h"
@@ -278,6 +279,7 @@ static int menu_piece_moving(const Vtx *v, const Vtx *last, float x0, float x1, 
 static void menu_hd_trim(uint64_t incoming);
 static void texture_cache_trim(void);
 void GsGpu_InterpPump(int ahead_ms, int all);
+static void perf_list_start(void);
 void GsGpu_ListStart(void) {
     /* In a single-threaded backend the next list can arrive before the final
        scheduled picture. Finish it before replacing its geometry or textures,
@@ -290,6 +292,7 @@ void GsGpu_ListStart(void) {
     gDrawTexNs = gDrawPipeNs = gDrawUpBytes = gDrawImgNs = gDrawLookNs = gDrawVuNs = gDrawXferNs = 0;
     gDrawNewTex = gDrawImgMade = gDrawImgFreed = gDrawImgPooled = 0;
     gDrawLogged = 0;
+    if (!gGsResim) { perf_list_start(); } /* BT4_PERF_LOG */
 }
 
 static uint64_t gpu_now(void) {
@@ -2139,6 +2142,7 @@ static int sPresentationHudScope;
 static int presentation_hud(void) {
     return sPresentationHudScope || (!gPortMenuMode && ((gsAnchor>=1 && gsAnchor<=6) || gsAnchor==8));
 }
+#include "gs_perf.inc"
 extern int PortHud_Hidden(void);
 static int sHudScope;
 static int sHudPlacement;
@@ -2149,6 +2153,7 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
+    PERF_VIEW(ctx);
     uint64_t prim = gGs.prim, t0 = gGs.tex0[ctx];
     int fst = (prim >> 8) & 1, gouraud = (prim >> 3) & 1, n = type == 6 ? 2 : type == 3 ? 3 : type == 1 ? 2 : 1;
     float tw = (float)(1u << ((t0 >> 26) & 15)), th = (float)(1u << ((t0 >> 30) & 15)), us, vs;
@@ -2587,6 +2592,8 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
     float us, vs;
     uint32_t i, k, flag;
 
+    gPerfVuGroup = PERF_VU_SHADOW;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -2651,6 +2658,8 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     float us, vs;
     uint32_t i, k;
 
+    gPerfVuGroup = PERF_VU_STAGE;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -2700,6 +2709,8 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     float us, vs;
     uint32_t i, k;
 
+    gPerfVuGroup = layer == 2 ? PERF_VU_SHADOW : layer == 3 || layer == 4 ? PERF_VU_EFFECT : PERF_VU_FIGHTER;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -5778,6 +5789,10 @@ static void interp_forget(void) {
     sInterpViewLoaded = -1;
 }
 static int sInterpCap = 8;
+static void perf_line_state(uint64_t *cost, int *cap) { /* gs_perf.inc */
+    *cost = sInterpCostNs;
+    *cap = sInterpCap;
+}
 
 static void interp_cost(uint64_t ns) {
     static int said;
@@ -5826,7 +5841,9 @@ static void interp_show(int step) {
            pictures keep coming at the same rate: a frame counter's lows, and a display that follows the pictures'
            rate (G-Sync, FreeSync), no longer see a tick's worth of nothing at every cut. */
         uint64_t t0 = gpu_now();
+        perf_picture_begin(step >= sInterpSteps);
         sBackend->frameEnd();
+        perf_picture_end();
         interp_cost(gpu_now() - t0);
         interp_present_log(step < sInterpSteps ? 'D' : 'R');
         if (step >= sInterpSteps) {
@@ -5841,20 +5858,26 @@ static void interp_show(int step) {
             sInterpUnlimited ? GsPresent_UnlimitedTime(gpu_now(),sInterpClockStarted,sInterpTickNs) : (float)step / (float)sInterpSteps;
 
         if (step > 1) {
+            PERF_T0(p0);
             interp_build(t, 0); /* (the first was built to decide whether the tick can be blended at all) */
+            PERF_ADD(PR_BUILD, p0);
         }
         if (getenv("BT3_INTERP_STEPLOG") != NULL) {
             fprintf(stderr, "step %d of %d, t %.3f, frame %u\n", step, sInterpSteps, t, gGsFrame);
         }
         if (getenv("BT3_INTERP_3D") == NULL) { /* (BT3_INTERP_3D=1: the vertex programs' draws only, as the first prototype) */
+            PERF_T0(p0);
             interp_build_verts(t);
             interp_wall(t);
+            PERF_ADD(PR_VERTS, p0);
             gsVerts = sInterpBlendVerts;
         }
         gsVuUni = sInterpBlend;
         if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
             uint64_t t0 = gpu_now();
+            perf_picture_begin(0);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t0);
         } else {
             gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
@@ -5865,11 +5888,15 @@ static void interp_show(int step) {
         interp_present_log('B');
         gInterpShown++;
     } else {
+        PERF_T0(p0);
         interp_remember(); /* (only now: the in-between pictures were built from the previous tick's copy) */
+        PERF_ADD(PR_KEEP, p0);
         interp_wall_real();
         {
             uint64_t t0 = gpu_now();
+            perf_picture_begin(1);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t0);
         }
         interp_wall_restore();
@@ -5899,7 +5926,9 @@ static int interp_show_next(void) {
     {
         int step = sInterpNext;
         sInterpNext = step == sInterpSteps ? 0 : step + 1;
+        PERF_T0(p0);
         interp_show(step);
+        PERF_ADD(PR_BUSY, p0);
     }
     return 1;
 }
@@ -6057,6 +6086,7 @@ static void skip_decide(void) {
     (void)gPortNetWindowClose;
     sSkipRun = skip ? sSkipRun + 1 : 0;
     sSkipped += (unsigned)skip;
+    sPerfSkipped += (unsigned)skip; /* BT4_PERF_LOG */
     gsSkipFrame = skip;
     if (getenv("BT3_GS_VERBOSE") != NULL && gGsFrame % 120 == 0 && sSkipped != 0) {
         fprintf(stderr, "skip: %u ticks were not shown in the last 120 pictures (the game was %d.%d ms behind just now)\n", sSkipped, behind / 1000, behind / 100 % 10);
@@ -6151,13 +6181,21 @@ void GsGpu_FrameEnd(void) {
             sInterpTickNs = (uint64_t)blanks * Port_BlankNs();
         }
         if (gsInterp > 0) {
+            PERF_T0(p0);
             interp_signatures(sInterpSig);
             sInterpPrimCount = interp_prims(sInterpPrims);
+            PERF_ADD(PR_SIGN, p0);
             /* Each recorded list owns a plan, even when two lists share the
                profiling frame number (for example during scene transitions). */
             sInterpPlanFrame = ~0u;
         }
-        if (gsInterp > 0 && sInterpSteps > 1 && interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1)) {
+        int blend = 0;
+        if (gsInterp > 0 && sInterpSteps > 1) {
+            PERF_T0(p0);
+            blend = interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1);
+            PERF_ADD(PR_BUILD, p0);
+        }
+        if (blend) {
             uint64_t before;
 
             sInterpSaved.verts = gsVertCount;
@@ -6200,8 +6238,11 @@ void GsGpu_FrameEnd(void) {
                in-between tick keeps it. Not where nothing is shown (BT3_INTERP_REALONLY, a run without pictures). */
             int repeat = gsInterp > 0 && sInterpSteps > 1 && !GS_NO_PICTURE && gsDrawCount != 0 && getenv("BT3_INTERP_REALONLY") == NULL &&
                          getenv("BT3_INTERP_NOREPEAT") == NULL;
+            PERF_COUNT(sPerfPlain);
             if (gsInterp > 0) {
+                PERF_T0(p0);
                 interp_remember();
+                PERF_ADD(PR_KEEP, p0);
                 gInterpSkipped++;
             }
             if (repeat) {
@@ -6219,7 +6260,9 @@ void GsGpu_FrameEnd(void) {
             }
             t1 = gpu_now();
             sInterpClockStarted = t1;
+            perf_picture_begin(1);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t1);
             interp_present_log('S');
             /* A resize invalidates the list just saved for repeated pictures. */
@@ -6234,5 +6277,6 @@ void GsGpu_FrameEnd(void) {
         }
     }
     gGpuEndNs += gpu_now() - t0;
+    PERF_ADD(PR_BUSY, t0);
     skip_decide();
 }
