@@ -1430,13 +1430,17 @@ void Gs_RenderIdle(void) {
 int Gs_SyncPath(int poll) {
     int busy;
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) return 0;
+#ifdef GS_PERF_H /* (port/tests/custom_content builds this function by itself, without the measuring) */
     uint64_t p0 = perf_now();
+#endif
     pthread_mutex_lock(&sLock);
     if (!poll) { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
     if (!poll) while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     busy = sJob != 0;
     pthread_mutex_unlock(&sLock);
+#ifdef GS_PERF_H
     perf_waited(PG_WAIT_DRAW, p0);
+#endif
     return busy;
 }
 
