@@ -179,8 +179,9 @@ typedef struct Mod {
     float fallFrom[3];         /* fall_from1..3=distance,free: a shot of the 0x19D kind falls from that far above the
                                   opponent, who stands still until it is `free` away */
     float fallFree[3];
-    float fallBreak[3];        /* fall_break1..3=distance: in the hit sequence of that shot, the animation event 0x4000
-                                  breaks every breakable stage object that near the opponent, all at once */
+    float fallBreak[3];        /* fall_break1..3=distance[,start]: in the hit sequence of that shot or throw, the animation
+                                  event 0x4000 breaks every breakable stage object that near the opponent, all at once */
+    float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -918,8 +919,10 @@ static void read_settings(Mod *m) {
             m->fallFrom[n] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
             m->fallFree[n] = r > 0.0f ? (r > m->fallFrom[n] ? m->fallFrom[n] : r) : 0.0f;
         } else if (strncmp(line, "fall_break", 10) == 0 && line[10] >= '1' && line[10] <= '3' && line[11] == '\0') {
-            float f = read_number(v);
+            const char *c = strchr(v, ',');
+            float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
             m->fallBreak[line[10] - '1'] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
+            m->fallBreakStart[line[10] - '1'] = r > 0.0f ? (r > 3000.0f ? 3000.0f : r) : 0.0f;
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
             int n = line[14] - '1';
             char *c;
@@ -1044,7 +1047,9 @@ static void write_settings(const Mod *m) {
         if (m->fallFrom[k] > 0.0f) {
             fprintf(fp, "fall_from%d=%g,%g\n", k + 1, m->fallFrom[k], m->fallFree[k]);
         }
-        if (m->fallBreak[k] > 0.0f) {
+        if (m->fallBreakStart[k] > 0.0f) {
+            fprintf(fp, "fall_break%d=%g,%g\n", k + 1, m->fallBreak[k], m->fallBreakStart[k]);
+        } else if (m->fallBreak[k] > 0.0f) {
             fprintf(fp, "fall_break%d=%g\n", k + 1, m->fallBreak[k]);
         }
     }
@@ -13983,6 +13988,18 @@ int Port_SkinFallBreak(int code, int n) {
     ensure();
     m = skin_mod((code - 8) / 4);
     return m != NULL && m->fallBreak[n] > 0.0f ? (int)(m->fallBreak[n] * 1000.0f) : 0;
+}
+
+/* Its second value: how far from the attacker the second step of the sequence breaks the stage. */
+int Port_SkinFallBreakStart(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->fallBreakStart[n] > 0.0f ? (int)(m->fallBreakStart[n] * 1000.0f) : 0;
 }
 
 /* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */

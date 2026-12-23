@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include <stdio.h>
+#endif
 #include "battle/btl_char_fx.h"
 
 /*
@@ -479,6 +482,12 @@ void BtlFx_UpdateAll(FxChr *chr) {
     BtlFx_HandleImpactEvents(chr);
     Heap_TagCheck(370+chr->player);
     BtlFx_HandleFlag30Events(chr);
+#ifdef PORT
+    {
+        extern void BtlThrow_BreakStage(FxChr *chr);
+        BtlThrow_BreakStage(chr);
+    }
+#endif
     Heap_TagCheck(380+chr->player);
     BtlFx_PlaySwingSound(chr);
     Heap_TagCheck(390+chr->player);
@@ -1087,6 +1096,63 @@ f32 BtlFallShot_BreakRadius(s32 objId, s32 slot) {
     FxChr *chr = BtlChar_FindByObjId(objId);
 
     return chr != NULL ? Port_SkinFallBreak(BtlMember_GetActive(chr)[1], slot - 2) / 1000.0f : 0.0f;
+}
+
+/* mi-version: fall_break1..3= in the hit sequence of a throw (attacker, actions 0x12D..0x12F), once each: the second step
+   breaks the stage around the attacker (the second value) and the event 0x4000 around the opponent. A falling shot has
+   its own explosion (rushShotFallBreak, eft_k.c). */
+static u8 sThrowBroke[2]; /* 1 the start, 2 the explosion, 4 asked for this frame */
+
+static void throwBreakAround(FxChr *chr, s32 objId, s32 milli, const char *what) {
+    extern s32 BtlStage_BreakAround(s32 objId, Vec4 *pos, f32 radius);
+    Vec4 pos;
+    s32 count;
+
+    BtlCharApi_GetNodePos(objId, 3, &pos);
+    count = BtlStage_BreakAround(chr->objId, &pos, milli / 1000.0f);
+    fprintf(stderr, "bt4: throw %s breaks: %d objects within %d of %d %d %d\n", what, count, milli / 1000, (s32)pos.x,
+            (s32)pos.y, (s32)pos.z);
+}
+
+void BtlThrow_BreakStage(FxChr *chr) {
+    extern int Port_SkinFallBreak(int code, int n), Port_SkinFallBreakStart(int code, int n);
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    s32 n;
+    s32 code;
+    s32 milli;
+    s32 step;
+    f32 from;
+    f32 release;
+
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    n = BtlAct_GetCurrent(chr) - 0x12D;
+    if (n < 0 || n > 2) {
+        sThrowBroke[chr->player] = 0;
+        return;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    step = BtlAnim_GetId(chr) - ((n + 2) * 0x22 + 0xC1 + 0x17);
+    if (step == 0 && (sThrowBroke[chr->player] & 1)) { /* (another sequence right after the last) */
+        sThrowBroke[chr->player] = 0;
+    }
+    if (step >= 1 && step <= 4 && !(sThrowBroke[chr->player] & 1)) {
+        sThrowBroke[chr->player] |= 1;
+        milli = Port_SkinFallBreakStart(code, n);
+        if (milli > 0) {
+            throwBreakAround(chr, chr->objId, milli, "start");
+        }
+    }
+    if (step >= 0 && step <= 4 && !(sThrowBroke[chr->player] & 6) && BtlAnim_TestAttr(chr, 0x4000)) {
+        sThrowBroke[chr->player] |= 4; /* (a frame later: on a cut the opponent may not have been moved to its place yet) */
+    } else if (sThrowBroke[chr->player] & 4) {
+        sThrowBroke[chr->player] ^= 4 | 2;
+        milli = Port_SkinFallBreak(code, n);
+        if (milli > 0 && !BtlFallShot_Get(chr->objId, n + 2, &from, &release)) {
+            throwBreakAround(chr, BtlCharApi_GetOpponentObjId(chr->objId), milli, "explosion");
+        }
+    }
 }
 
 void BtlFallShot_Hold(s32 objId) {
