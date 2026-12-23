@@ -2337,7 +2337,27 @@ static s32 rushShotFall(EftRushShotWork *w, EftTechArg *arg, f32 *release) {
     return w->type == 1 && BtlFallShot_Get(arg->objId, arg->slot, &from, release) ? (s32)from : 0;
 }
 
+/* The fall needs the lock-on, or the scenery (Kami's lookout) hiding the opponent: there the lock-on is lost and cannot
+   be taken again, and the shot left straight from the fighter's hand. */
+static s32 rushShotFallAims(s32 objId) {
+    extern s32 BtlCharApi_IsSightBlocked(s32 objId);
+
+    return BtlCharApi_IsLockedOn(objId) || BtlCharApi_IsSightBlocked(objId);
+}
+
+/* One line in the log when the shot leaves and one when it ends, with the reason. */
+static void rushShotFallLog(EftRushShotWork *w, EftTechArg *arg, EftTask *task, const char *what) {
+    extern s32 BtlCharApi_IsSightBlocked(s32 objId);
+    Vec4 opp;
+
+    BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &opp);
+    printf("bt4: falling shot %s: at %.0f %.0f %.0f, opponent %.0f %.0f %.0f, locked %d, hidden %d, task %x, result %x, shot %x\n", what,
+           w->pos.x, w->pos.y, w->pos.z, opp.x, opp.y, opp.z, BtlCharApi_IsLockedOn(arg->objId),
+           BtlCharApi_IsSightBlocked(arg->objId), (unsigned)task->flags, (unsigned)task->hit, (unsigned)w->flags);
+}
+
 static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
+    extern f32 BtlStage_GetInnerRadius(void);
     Vec4 target;
     Vec4 own;
     f32 x;
@@ -2345,7 +2365,7 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
     f32 len;
     s32 i;
 
-    if (BtlCharApi_IsLockedOn(arg->objId)) {
+    if (rushShotFallAims(arg->objId)) {
         BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &target);
         BtlCharApi_GetNodePos(arg->objId, 0x11, &own);
         x = own.x - target.x;
@@ -2362,6 +2382,12 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
         w->pos.y = target.y - from * 0.954f;
         w->pos.z = target.z + z * from * 0.3f;
         w->pos.w = 1.0f;
+        len = sqrtf(w->pos.x * w->pos.x + w->pos.z * w->pos.z);
+        x = BtlStage_GetInnerRadius() - 10.0f; /* outside the stage's edge the shot would end at once (EftHit_ClampToStage) */
+        if (x > 0.0f && len > x) {
+            w->pos.x *= x / len;
+            w->pos.z *= x / len;
+        }
         Vec4_Copy(&w->start, &w->pos);
         Vec3_Sub(&w->dir, &target, &w->pos);
         len = sqrtf(w->dir.x * w->dir.x + w->dir.y * w->dir.y + w->dir.z * w->dir.z);
@@ -2376,6 +2402,8 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
 
 #define EFT_RUSHSHOT_FALL_FREE 0x400000 /* it has been near: the opponent is not held again (it may dodge and get away) */
 
+#define EFT_RUSHSHOT_FALL_LOGGED 0x800000
+
 /* The opponent is held until the shot is `release` away from it for the first time. */
 static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
     extern void BtlFallShot_Hold(s32 objId);
@@ -2383,7 +2411,7 @@ static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
 
     if (!(w->flags & EFT_RUSHSHOT_FIRED) ||
         (w->flags & (EFT_RUSHSHOT_FALL_FREE | EFT_RUSHSHOT_END | EFT_RUSHSHOT_ENDED | EFT_RUSHSHOT_CONNECTED | EFT_RUSHSHOT_HIT_MOVED)) ||
-        !BtlCharApi_IsLockedOn(arg->objId)) {
+        !rushShotFallAims(arg->objId)) {
         return;
     }
     BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &d);
@@ -2446,6 +2474,7 @@ void EftRushShot_Update(EftTask *task) {
 
                         if (from > 0) {
                             rushShotFallStart(w, arg, from);
+                            rushShotFallLog(w, arg, task, "leaves");
                         }
                     }
 #endif
@@ -2512,6 +2541,18 @@ void EftRushShot_Update(EftTask *task) {
     if (w->flags & EFT_RUSHSHOT_COUNT) {
         w->timer += 1.0f;
     }
+#ifdef PORT
+    {
+        f32 release;
+
+        if ((w->flags & EFT_RUSHSHOT_FLIGHT) && !(w->flags & EFT_RUSHSHOT_FALL_LOGGED) &&
+            ((w->flags & (EFT_RUSHSHOT_END | EFT_RUSHSHOT_CONNECTED)) || !(w->flags & EFT_RUSHSHOT_FIRED)) &&
+            rushShotFall(w, arg, &release) > 0) {
+            w->flags |= EFT_RUSHSHOT_FALL_LOGGED;
+            rushShotFallLog(w, arg, task, "ends");
+        }
+    }
+#endif
     if (w->flags & EFT_RUSHSHOT_KILL) {
         BtlTask_SetDead(task);
     } else if (w->flags & EFT_RUSHSHOT_END) {
