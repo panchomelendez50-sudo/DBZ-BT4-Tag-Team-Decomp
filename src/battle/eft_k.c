@@ -2425,6 +2425,69 @@ static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
         w->flags |= EFT_RUSHSHOT_FALL_FREE;
     }
 }
+
+#define EFT_RUSHSHOT_FALL_GROUND 0x1000000 /* it has exploded on the ground */
+
+/* A miss: the shot goes through the stage (EFT_HIT_FLAG_NEVER), so its ground explosion (the technique's groundFx and
+   groundScale) is started here, once, where its path crosses the ground. What is above the ground the opponent stands on
+   (a roof, Kami's lookout) does not count. The shot itself goes on. */
+static void rushShotFallGround(EftRushShotWork *w, EftTechArg *arg) {
+    extern s32 StgCol_TraceSegment(void *seg);
+    extern s32 StgCol_GetHitPos(void *out);
+    extern f32 BtlCharApi_GetGroundY(s32 objId);
+    extern s32 EftImpact_SpawnBlast(void *arg, f32 scale, f32 rise);
+    extern void BtlCharApi_ShakeCamsNear(Vec4 *pos, f32 near, f32 far, f32 power, f32 time);
+    extern void BtlCharApi_RumbleNear(Vec4 *pos, f32 near, f32 far, f32 power, f32 time);
+    extern void BtlCharSnd_RequestAt(Vec4 *pos, s32 kind, s32 id, f32 near, f32 far);
+    extern void *BtlChar_FindByObjId(s32 objId);
+    extern s32 BtlSuper_GetHitSound(void *chr, s32 slot, s32 alt);
+    struct {
+        Vec4 a;
+        Vec4 b;
+    } seg;
+    struct { /* EftImpactArg */
+        Vec4 pos;
+        Vec4 dir;
+        s32 id;
+        s32 objId;
+        s32 unk28;
+        s32 pad;
+    } impact;
+    Vec4 pos;
+    s16 fx = *(s16 *)((u8 *)arg->def + 0x42);   /* EftHitDef.groundFx */
+    f32 scale = *(f32 *)((u8 *)arg->def + 0x54); /* EftHitDef.groundScale */
+    s32 sound;
+
+    if (!(w->flags & EFT_RUSHSHOT_FIRED) ||
+        (w->flags & (EFT_RUSHSHOT_FALL_GROUND | EFT_RUSHSHOT_END | EFT_RUSHSHOT_ENDED | EFT_RUSHSHOT_CONNECTED | EFT_RUSHSHOT_HIT_MOVED)) ||
+        w->pos.y <= w->prev.y) {
+        return;
+    }
+    Vec4_Copy(&seg.a, &w->prev);
+    Vec4_Copy(&seg.b, &w->pos);
+    seg.a.w = seg.b.w = 1.0f;
+    if (!StgCol_TraceSegment(&seg) || !StgCol_GetHitPos(&pos) ||
+        pos.y < BtlCharApi_GetGroundY(BtlCharApi_GetOpponentObjId(arg->objId)) - 30.0f) {
+        return;
+    }
+    pos.w = 1.0f;
+    w->flags |= EFT_RUSHSHOT_FALL_GROUND;
+    if (fx >= 0) {
+        memset(&impact, 0, sizeof(impact));
+        Vec4_Copy(&impact.pos, &pos);
+        impact.dir.y = -1.0f;
+        impact.id = fx;
+        impact.objId = arg->objId;
+        EftImpact_SpawnBlast(&impact, scale, 1.0f);
+    }
+    /* the technique's sound kind against the stage, as BtlColl_PlayHitSound maps it */
+    sound = BtlSuper_GetHitSound(BtlChar_FindByObjId(arg->objId), arg->slot, 1);
+    sound = sound == 1 ? 0x11 : sound == 2 ? 0x47 : sound == 3 ? 0x4A : 0x12;
+    BtlCharSnd_RequestAt(&pos, 0, sound, 200.0f, 1500.0f);
+    BtlCharApi_ShakeCamsNear(&pos, 100.0f, 1500.0f, 3.0f, 0.5f);
+    BtlCharApi_RumbleNear(&pos, 100.0f, 1000.0f, 1.0f, 0.3f);
+    fprintf(stderr, "bt4: falling shot ground: at %.0f %.0f %.0f, effect %d\n", pos.x, pos.y, pos.z, fx);
+}
 #endif
 
 /* Update callback. */
@@ -2520,6 +2583,9 @@ void EftRushShot_Update(EftTask *task) {
 
         if (rushShotFall(w, arg, &release) > 0) {
             rushShotFallHold(w, arg, release);
+            if (task->step == 2) {
+                rushShotFallGround(w, arg);
+            }
         }
     }
 #endif
