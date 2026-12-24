@@ -2,7 +2,7 @@
 extern void Arena_PublishPair(const ArenaPairFrame *);
 extern void Mm_ViewPair(s32,s32,s32,s32,s32,s32,s32,s32,s32);
 extern void Mm_ViewPairDraw(const f32 *,f32,const f32 *,f32);
-extern int Mm_ArenaReading(void),Mm_ArenaSecond(void);
+extern int Mm_ArenaReading(void),Mm_ArenaSecond(void),Mm_ArenaFailed(int,int);
 static int arenaDual;
 typedef struct { int key, model, mod, skin, color, form, age, exitTicks, visibleKey, visibleModel; } ArenaTarget;
 static ArenaTarget arenaTargets[2];
@@ -112,6 +112,7 @@ static int rosterSolo,rosterTeamInput;
 static ArenaPairFrame *rosterTeams;
 static int rosterAllowed,rosterCanRead;
 static int mapFighter[2]={-1,-1};
+static char mapName[2][64]; /* a mod fighter's own name: its number is its template's */
 static void Arena_UpdatePair(void){
     static ArenaPairFrame frame;
     memset(&frame,0,sizeof frame);
@@ -127,7 +128,7 @@ static void Arena_UpdatePair(void){
         ArenaTarget *t=p+i;
         if(rosterTeams)*f=rosterTeams->p[i];
         if(!show || !(rosterTeams?f->v[2]>=0:Arena_ReadSide(i,f))){t->key=t->visibleKey=t->mod=-1;t->age=t->exitTicks=0;continue;}
-        mapFighter[i]=f->v[2];
+        mapFighter[i]=f->v[2];memcpy(mapName[i],f->name,sizeof mapName[i]);
         if(t->key<0 || t->model!=f->v[2] || t->skin!=f->skin || t->mod!=f->mod ||
            t->form!=f->form || t->color!=f->v[8]+4096*f->damaged){
             if(t->visibleKey>=0){t->exitTicks=4;Arena_Zip(0);}
@@ -177,7 +178,7 @@ static void Arena_DrawPair(void){
         unsigned pose=turns?(i==gCharSel->turn?(unsigned)ModernPose(0):0):(unsigned)ModernPose(i);
         f32 zoom=pose?(pose>>16)*.001f:1.f;
         yaw[i]=(i?3.93f:2.24f)+((short)(pose&65535))*.001f;
-        place[i][1]=t->key<0||t->visibleKey<0||t->age<3?-3000.f:409.f;
+        place[i][1]=t->key<0||t->visibleKey<0||t->age<3||Mm_ArenaFailed(i,t->key)?-3000.f:409.f;
         /* Reserve clearance below the title for hair, poses and the zoom control. */
         place[i][2]=(t->visibleModel==22?264.f:t->visibleModel==43?276.f:298.f)*zoom;
         if(place[i][2]>326.f)place[i][2]=326.f;

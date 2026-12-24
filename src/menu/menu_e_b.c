@@ -72,6 +72,7 @@ extern void Port_MenuFill(int on);
 
 TeamSel *gTeamSel = NULL;
 static int teamDamage[2][5];
+extern void Port_ArenaArtPath(int mod,char *path);
 
 extern s32 ChrTbl_GetCost(s32 chara);
 #ifdef PORT
@@ -1209,6 +1210,11 @@ static int ModernTeamFrame(void){
         f->count=(unsigned)side->memberCount<=5?side->memberCount:0;
         for(int k=0;k<5;k++)f->ids[k]=k<f->count?side->member[k].chara:-1;
         for(int memberIndex=0;memberIndex<f->count;memberIndex++)if((unsigned)f->ids[memberIndex]<250)f->cost+=ChrTbl_GetCost(f->ids[memberIndex]);
+        /* A mod's member: its own portrait, not the one of the fighter it is built on. */
+        for(int own=0;own<f->count;own++)if(side->member[own].color>=8){
+            f->ids[own]=1024+own;
+            Port_ArenaArtPath(Port_SkinMod((side->member[own].color-8)/4),f->art[36+own]);
+        }
         int slot=side->cur;
         if((st==TEAMSEL_ST_TEAM || st==TEAMSEL_ST_DONE) && slot>=f->count)slot=0;
         if((unsigned)slot>=5)slot=side->memberCount>0&&side->memberCount<=5?side->memberCount-1:0;
@@ -1226,6 +1232,24 @@ static int ModernTeamFrame(void){
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
         if(st==TEAMSEL_ST_GRID && c->id>=TS_RANDOM&&c->id<=TS_CUSTOM){f->tile=2+c->id-TS_RANDOM;continue;}
         int id=st==TEAMSEL_ST_DONE||st==TEAMSEL_ST_TEAM?m->chara:side->chara;
+        if(sZwRandom[i])continue;
+        int code=st==TEAMSEL_ST_TEAM||st==TEAMSEL_ST_DONE?m->color:st==TEAMSEL_ST_COLOR&&sZwSel[i]>=0?PORT_SKIN_CODE(sZwSel[i],PORT_COSTUME(m->color)):PortZw_TeamCode(i);
+        if(code>=8){
+            /* A mod's fighter: the model, name and portrait of its own files. */
+            PortModInfo info;
+            int skin=(code-8)/4,mod=Port_SkinMod(skin);
+            if(mod<0||mod>=Port_ModCount())continue;
+            id=Port_SkinChara(skin);
+            if((unsigned)id>=250)continue;
+            Port_ModGetInfo(mod,&info);
+            memcpy(f->name,info.white[0]?info.white:info.name,info.white[0]?sizeof info.white:sizeof info.name);
+            memcpy(f->title,info.yellow,sizeof info.yellow);
+            f->name[sizeof f->name-1]=f->title[sizeof f->title-1]=0;
+            Port_ArenaArtPath(mod,f->art[35]);
+            f->skin=skin;f->mod=mod;f->form=0;
+            a[2]=id;a[8]=PORT_COSTUME(code);a[9]=Port_SkinCostumes(skin);a[10]=1;a[11]=1024;
+            continue;
+        }
         if((unsigned)id>=250||(id>=TS_RANDOM&&id<=TS_EMPTY))continue;
         a[2]=id;a[9]=ChrTbl_WrapCostume(id,NULL);
         if(st==TEAMSEL_ST_COLOR && m->color==-2 && Bt4_DamageSlot(id)==-2){a[8]=-2;++a[9];}

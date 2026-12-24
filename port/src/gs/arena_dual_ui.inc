@@ -102,7 +102,9 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         for(int j=0;j<m.rows && j<20;j++)box(1191+j*204.f/m.rows,73,201.f/m.rows,5,3,j==m.row?yellow:0xb099948d);
         if(!songs && !m.ready)for(int j=0;j<2;j++){
             int id=pair.p[j].v[2];char fighter[96]={};
-            if(!arenaFighter(id)||!Port_ProfileRosterName(id,fighter,sizeof fighter))continue;
+            if(!arenaFighter(id))continue;
+            if(pair.p[j].name[0])snprintf(fighter,sizeof fighter,"%.63s",pair.p[j].name);
+            else if(!Port_ProfileRosterName(id,fighter,sizeof fighter))continue;
             float x=j?1210:30;
             box(x,267,200,65,17,accent[j]);box(x+3,270,194,59,16,navy);
             text(x+22,285,157,21,accent[j],fighter);
@@ -320,7 +322,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             fill(base,306,393,58,ink,6);
             for(int k=0;k<5;k++){
                 float x=base+9+k*53;
-                if(f.ids[k]>=0)chip(0,f.ids[k],x,312,false,46);
+                if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x,312,false,46);
                 else label(x+23,325,19,k==f.cursor?gold:muted,k==f.cursor?"+":"–",1);
                 if(k==f.cursor)fill(x,360,46,3,gold);
             }
@@ -353,7 +355,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 float x=gx+21+93*k;
                 bool hot=k==f.cursor;
                 fill(x,527,84,84,hot?gold:rule,5);
-                if(f.ids[k]>=0)chip(0,f.ids[k],x+3,530,hot,78);
+                if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x+3,530,hot,78);
                 else label(x+42,548,35,hot?ink:muted,k==f.count?"+":"–",1);
                 snprintf(buf,sizeof buf,"%d",k+1);
                 label(x+42,616,18,hot?gold:muted,buf,1);

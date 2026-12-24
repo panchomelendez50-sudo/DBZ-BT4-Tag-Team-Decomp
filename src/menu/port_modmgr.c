@@ -103,6 +103,12 @@ typedef struct MmCharaInfo {
     /* 0x34 */ f32 dist;
 } MmCharaInfo;
 extern MmCharaInfo *ChrView_GetCharaInfo(u32 chara);
+/* A place of the roster the disc leaves empty has no viewer camera (distance 1): a new fighter built on it is framed
+   as the first fighter is. */
+static MmCharaInfo *Mm_CharaInfo(u32 chara) {
+    MmCharaInfo *ci = ChrView_GetCharaInfo(chara);
+    return ci == NULL || ci->dist > 4.0f ? ci : ChrView_GetCharaInfo(0);
+}
 
 /* ---- drawing ---- */
 
@@ -997,6 +1003,7 @@ static s32 sMvExtraKey = -1; /* what the second model of a pair is (Mm_ViewPair'
 static int arenaRejected=-1,arenaPairCanRead,arenaWanted,arenaDisplayed=-1,arenaFrontMod=-1;
 extern int gArenaStale,gArenaPublished;
 extern void *Port_ArenaPose(int);
+extern s32 Port_ModCostumeCode(s32 mod, s32 costume);
 static MmFile arenaBack[3];
 static void *arenaSecondMotion;
 static s32 arenaSecondModel=-1; /* stays valid while the next costume loads */
@@ -1008,6 +1015,12 @@ static void Mm_FilterPair(void) {
 }
 int Mm_ArenaReading(void){return sMmExtra[0].reading;}
 int Mm_ArenaSecond(void){return sMmExtra[0].obj>=0 ? arenaDisplayed : -1;}
+/* 1 when model `key` of a side was asked for and cannot be shown: the one before it must not stand in for it. */
+int Mm_ArenaFailed(int side,int key){
+    if(key<0)return 0;
+    if(!side)return arenaRejected==key;
+    return sMvExtraKey==key && arenaDisplayed!=key && !sMmExtra[0].reading && sMmExtra[0].shown==sMmExtra[0].want;
+}
 static s32 sMvMod = -1;      /* the mod whose files the viewer's model is read with */
 static f32 sMmGlow[3];          /* an aura behind a model: its feet, its height; */
 static u32 sMmGlowRgb;          /* its colour, alpha 0 none */
@@ -1142,9 +1155,9 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
                     }
                     extern int gPortVariant;
                     void *motion=NULL;
-                    if(gPortVariant && sMvExtraMod[k]<0){
+                    if(gPortVariant && (sMvExtraMod[k]<0 || !Port_ModIsWarrior(sMvExtraMod[k]))){
                         motion=Port_ArenaPose(e->want);
-                        if(!motion){
+                        if(!motion && sMvExtraMod[k]<0){
                             e->shown=e->want;
                             Port_ModPreview(sMvMod);
                             continue;
@@ -1224,7 +1237,8 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
             *(s32 *)dst[0].buf = 0;
             Port_ModPreview(preview);
             {
-                s32 file=ChrView_GetModelFile(chara,sMm==NULL?(sMvExtraCostume[k]>=4096?sMvExtraCostume[k]-4096:sMvExtraCostume[k]):0,sMm==NULL&&sMvExtraCostume[k]>=4096);
+                s32 dress=sMm==NULL?(sMvExtraCostume[k]>=4096?sMvExtraCostume[k]-4096:sMvExtraCostume[k]):0;
+                s32 file=ChrView_GetModelFile(chara,Port_ModCostumeCode(preview,dress),sMm==NULL&&sMvExtraCostume[k]>=4096);
                 if(gArenaViewer){
                     extern s32 File_GetSize(s32);
                     s32 bytes=file>0?File_GetSize(file):0;
@@ -1266,7 +1280,7 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
             /* The shared orbit camera is based on J1. Use J2's committed model,
                not the next request, to convert its requested height to world units. */
             s = Arena_FitScale(e->base,dist,Mx_SizeFracY(e->place[2]),
-                               ChrView_GetCharaInfo((u32)arenaSecondModel),s);
+                               Mm_CharaInfo((u32)arenaSecondModel),s);
             /* Match the centered roster at widths beyond 16:9. */
             int widthMilli=Port_PageAspectMilli();
             ox *= (widthMilli>1778?1778.f:(f32)widthMilli)/1333.33333f;
@@ -1432,13 +1446,13 @@ static void Mm_ModelUpdate(void) {
             Port_ModPreview(-1);
         } else {
             Port_ModPreview(sMm->wantPreview);
-            ChrView_Show(sMm->wantChara, sMm->wantCostume, 0);
+            ChrView_Show(sMm->wantChara, Port_ModCostumeCode(sMm->wantPreview, sMm->wantCostume), 0);
             sMm->shownChara = sMm->wantChara;
         }
         sMm->shown = sMm->wantKey;
     }
     if (sMm->shown >= 0 && ChrView_IsVisible() && gChrView->cur != NULL) {
-        MmCharaInfo *ci = ChrView_GetCharaInfo((u32)sMm->shownChara);
+        MmCharaInfo *ci = Mm_CharaInfo((u32)sMm->shownChara);
         f32 dist;
         f32 fy;
         f32 hf;
@@ -1588,7 +1602,7 @@ void Mm_ViewWant(s32 key, s32 chara, s32 costume, s32 mod, s32 rested) {
     } else {
         Port_ModPreview(mod);
         sMvMod = mod;
-        ChrView_Show(chara, costume>=4096?costume-4096:costume, costume>=4096);
+        ChrView_Show(chara, Port_ModCostumeCode(mod, costume>=4096?costume-4096:costume), costume>=4096);
         sMvRequestedChara = chara;
         sMvRequested = key;
         if(gArenaViewer){gArenaStale=gArenaPublished=0;Job_Run();}
@@ -1691,13 +1705,13 @@ void Mm_ViewPairDraw(const f32 *place0, f32 yaw0, const f32 *place1, f32 yaw1) {
         f32 fixed[3]={place0[0],409.0f,place0[2]};
         Mx_Begin();
         arenaGround=0.f;
-        Mm_PlaceModel(ChrView_GetCharaInfo((u32)sMvChara),o,fixed,&sMvYaw,0,&dist,&fy,&hf);
+        Mm_PlaceModel(Mm_CharaInfo((u32)sMvChara),o,fixed,&sMvYaw,0,&dist,&fy,&hf);
         if(o){
             f32 *m=(f32 *)(o+0x9A0);
             m[13]+=Mx_SizeFracY(place0[1]-fixed[1])/1.115f*dist;
             *(f32 *)(o+0x954)=m[13];
         }
-    }else Mm_PlaceModel(ChrView_GetCharaInfo((u32)sMvChara), BtlObj_Get(gChrView->cur->obj), place0, &sMvYaw, 0, &dist, &fy, &hf);
+    }else Mm_PlaceModel(Mm_CharaInfo((u32)sMvChara), BtlObj_Get(gChrView->cur->obj), place0, &sMvYaw, 0, &dist, &fy, &hf);
     sMmExtra[0].place[0] = place1[0];
     sMmExtra[0].place[1] = place1[1]+(gArenaViewer?24.0f:0.0f);
     sMmExtra[0].place[2] = place1[2];
@@ -1771,7 +1785,7 @@ static void Mm_ViewDrawAt(f32 cx, f32 feet, f32 height, const s32 *clip) {
     place[1] = feet;
     place[2] = height;
     sPlacePitch = sMvHand ? sMvPitch : 0.0f;
-    Mm_PlaceModel(ChrView_GetCharaInfo(ready?(u32)sMvChara:0), ready?BtlObj_Get(gChrView->cur->obj):NULL, place, &sMvYaw, 0, &dist, &fy, &hf);
+    Mm_PlaceModel(Mm_CharaInfo(ready?(u32)sMvChara:0), ready?BtlObj_Get(gChrView->cur->obj):NULL, place, &sMvYaw, 0, &dist, &fy, &hf);
     sPlacePitch = 0.0f;
     Mm_Scene(clip);
     Mm_TexReset();

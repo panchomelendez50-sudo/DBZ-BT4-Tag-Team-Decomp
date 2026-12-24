@@ -51,7 +51,7 @@ int ModernStageTick(int id,int row,int col,int music,int cursor,int playing,
         mapHome=mapLoaded=gArenaStage;
         mapActive=1;
         memset(&frame,0,sizeof frame);
-        for(i=0;i<2;i++)frame.p[i].v[2]=mapFighter[i];
+        for(i=0;i<2;i++){frame.p[i].v[2]=mapFighter[i];memcpy(frame.p[i].name,mapName[i],sizeof mapName[i]);}
     }
     arenaShow=1;
     extern s32 ColorFade_IsFadingOut(void);

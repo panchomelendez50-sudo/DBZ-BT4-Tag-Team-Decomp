@@ -2594,6 +2594,11 @@ void *Port_ArenaPose(int id){
     WarriorPak empty={0};
     uint32_t size=0;
     uint8_t *p=warrior_menu_pose(id,&empty,&size);
+    if((!p || !arena_pose_valid(p,size)) && id>0){ /* a place whose pose file is not one: the first fighter's stance */
+        free(p);
+        size=0;
+        p=warrior_menu_pose(0,&empty,&size);
+    }
     void *dst=NULL;
     if(p && arena_pose_valid(p,size)){
         dst=(void *)Port_GameBigAlloc(size);
@@ -9140,7 +9145,9 @@ static void ensure(void) {
 }
 
 /* ------------------------------------------------------------------------------------------------- skins */
+#define PREVIEW_SKIN 2048 /* (past every place of the mod grid) the mod the manager shows, on or not */
 static Mod *skin_mod(int skin) {
+    if (skin == PREVIEW_SKIN) return sPreview;
     return skin >= 0 && skin < sSkinCount ? &sMod[sSkin[skin]] : NULL;
 }
 
@@ -9669,6 +9676,10 @@ const char *Port_ModRedirect(const char *rel) {
             Mod *m = skin_mod((id - SKIN_FILE) / 16);
             int t;
             if (m == NULL) {
+                if ((id - SKIN_FILE) / 16 == PREVIEW_SKIN) { /* no longer shown: a file that exists, the read is dropped */
+                    stock_path(path, sizeof(path), stock_asset(0, 0));
+                    return path;
+                }
                 return NULL;
             }
             t = target_of(m);
@@ -9883,6 +9894,24 @@ void Port_ModPreview(int i) {
         sPreview = m;
         rebuild();
     }
+}
+
+/* The costume code a model viewer must ask for to get mod `mod`'s costume (0..3): the code the battle uses, so it
+   reads the very files the fight does. The template's own file ids cannot say it: a template with fewer costumes
+   than the mod has those of the next fighters right behind its own. A warrior keeps the plain numbers its viewer
+   knows, while its template has them. */
+int Port_ModCostumeCode(int mod, int costume) {
+    Mod *m;
+    int skin, t;
+
+    ensure();
+    if (mod < 0 || mod >= sModCount || costume < 0 || costume > 3) return costume;
+    m = &sMod[mod];
+    t = target_of(m);
+    if (m->problem || t < 0 || t >= CHARA_COUNT || (m->warrior && costume < Bt4_CostumeCount(t))) return costume;
+    skin = skin_of_mod(mod);
+    if (skin < 0 && (sPreview != m || costume < Bt4_CostumeCount(t))) return costume;
+    return 8 + (skin >= 0 ? skin : PREVIEW_SKIN) * 4 + costume;
 }
 
 int Port_ModPreviewIsWarrior(void) {
