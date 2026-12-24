@@ -447,7 +447,8 @@ s32 ChrView_StepLoadStage(ChrViewJob *job) {
 #ifdef PORT
         if(gArenaViewer) {
             /* Same full-detail stage bank as battle_work.h, never the preview image. */
-            s32 id = gArenaStage >= 0 ? 0x5F3 + gArenaStage : CHRVIEW_FILE_STAGE;
+            s32 id = gArenaStage >= 0x63 ? 0x30000 + (gArenaStage - 0x63) /* an added map: battle_load.c */ :
+                     gArenaStage >= 0 ? 0x5F3 + gArenaStage : CHRVIEW_FILE_STAGE;
             s32 size = File_GetSize(id);
             extern unsigned Port_GamePreviewAlloc(int);
             void *dst = (void *)Port_GamePreviewAlloc(size);

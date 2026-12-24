@@ -4921,7 +4921,7 @@ static bool frame_build(void) {
         bars_draw();
     }
     if (profileHeaderOn) profile_header_draw(profileHeader);
-    modernControls(arenaVisible,arenaVisible&&!arenaFrame[0]&&pairFrame.p[1].v[1]==-1);if(arenaVisible){if(arenaFrame[0])arenaDraw(arenaFrame);else arenaDrawPair(pairFrame);}
+    if(!arenaVisible||arenaFrame[0]||!pairFrame.map.visible)modernControls(arenaVisible,arenaVisible&&!arenaFrame[0]&&pairFrame.p[1].v[1]==-1);if(arenaVisible){if(arenaFrame[0])arenaDraw(arenaFrame);else arenaDrawPair(pairFrame);}
     if(mods)ModsUi_Draw(); // The player's Hide HUD choice also hides script overlays.
     if (tournamentTarget) {
         const bool swapped = Port_HudSwap() != 0;

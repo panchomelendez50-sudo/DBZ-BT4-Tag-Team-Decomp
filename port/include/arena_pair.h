@@ -10,7 +10,7 @@ typedef struct {
     char art[42][700]; /* grid 0..34, forms 35..41 */
 } ArenaSideFrame;
 typedef struct {
-    int visible,stage,col,row,rows,focus,cursor,count,grid[6],tracks[5],age,ready,preview,exitTick,clock,focusAge,moveAge,dir,confirmed;
+    int visible,stage,col,row,rows,focus,cursor,count,grid[6],tracks[5],age,ready,preview,exitTick,clock,focusAge,moveAge,dir,confirmed,photo,photoSerial; /* photo: 1 taking it, 2 saved, 3 failed */
 } ArenaMapFrame;
 typedef struct { ArenaSideFrame p[2]; ArenaMapFrame map; } ArenaPairFrame;
 /* Only compact the presentation snapshot. Never reorder the game or the network selection. */

@@ -200,6 +200,11 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             return tr("Bloqueado","Locked","Bloqueado");
         };
         bool songs=m.focus==2;
+        static int photoSerial;
+        if(photoSerial!=m.photoSerial){ // an added map has a new picture
+            photoSerial=m.photoSerial;
+            for(auto &t:arenaAddedTex){if(t.tex)Ui_TextureFree(t.tex);t={};}
+        }
         auto ease=[](int ticks,int span){float t=ImClamp(ticks/(float)span,0.f,1.f);return (1-t)*(1-t)*(1-t);};
         float enter=ease(m.clock,14),pop=ease(m.focusAge,9);
         int fade=m.ready?int(255*ease(m.age,10)):255;
@@ -337,6 +342,21 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 text(x0+118,y+(hot?14:16),hot?524:508,hot?31:27,track(m.tracks[k]));
             }
             chevron(p(x0+338,105),1);chevron(p(x0+338,477),-1);
+        }
+        // An added map: its view can be moved and kept as its picture.
+        if(!songs && !m.focus && m.ready && m.stage>=99 && !m.confirmed){
+            strip(84,m.photo?40:70,520,330);
+            if(m.photo)text(720,92,900,24,m.photo==1?tr("Guardando...","Saving...","Salvando..."):m.photo==2?tr("Imagen del mapa guardada","Map picture saved","Imagem do mapa salva"):tr("No se pudo guardar la imagen","The picture could not be saved","Não foi possível salvar a imagem"),m.photo==2,1);
+            else{
+                const bool xbox=PortInput_XboxGlyphs(0);
+                snprintf(note,sizeof note,"%s",xbox?tr("Stick derecho: girar      LT / RT: distancia      LB / RB: altura","Right stick: turn      LT / RT: distance      LB / RB: height","Analógico direito: girar      LT / RT: distância      LB / RB: altura"):
+                    tr("Stick derecho: girar      L2 / R2: distancia      L1 / R1: altura","Right stick: turn      L2 / R2: distance      L1 / R1: height","Analógico direito: girar      L2 / R2: distância      L1 / R1: altura"));
+                text(720,90,980,21,note,false,1);
+                const char *keep=tr("Usar esta vista como imagen del mapa","Use this view as the map's picture","Usar esta vista como imagem do mapa");
+                const float wide=font->CalcTextSizeA(21*u,FLT_MAX,0,keep).x/ux;
+                glyph(0,720-wide*.5f-4,134,2,12);
+                text(720-wide*.5f+18,123,980,21,keep);
+            }
         }
         dl->AddRectFilled(screen(0,767),screen(1440,810),deep);
         dl->AddRectFilled(screen(0,770),screen(1440,810),IM_COL32(29,95,128,255));

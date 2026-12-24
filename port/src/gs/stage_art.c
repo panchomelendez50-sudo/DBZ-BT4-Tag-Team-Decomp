@@ -58,6 +58,36 @@ static unsigned build(SDL_Surface *source,int preview){
     }
     SDL_DestroySurface(image);return preview?addr:addr+0x40;
 }
+/* The 3D selector's view of an added map kept as its picture: the game's own image, without any menu on it. */
+extern void GsCapture_PhotoWant(void);
+extern int GsCapture_PhotoSize(int *w,int *h);
+extern int GsCapture_PhotoCrop(int x0,int y0,int x1,int y1,uint8_t *out,int ow,int oh);
+void Port_MapPhotoStart(void){GsCapture_PhotoWant();}
+int Port_MapPhotoSave(int index){ /* 0 not there yet, 1 saved, -1 failed */
+    char path[600],part[616],old[616];int w,h,cw,ch,ok=0;SDL_PathInfo info;
+    if(index<0||index>=PortStages_Count()||!PortStages_ImagePath(index,path,sizeof(path)))return -1;
+    if(!GsCapture_PhotoSize(&w,&h))return 0;
+    if(w<16||h<16)return -1;
+    /* the middle 16:9 of the picture */
+    cw=w;ch=h;if((int64_t)w*9>(int64_t)h*16)cw=h*16/9;else ch=w*9/16;
+    int x=(int)((int64_t)(w-cw)*5000/w),y=(int)((int64_t)(h-ch)*5000/h);
+    unsigned char *px=malloc(1280*720*4);if(!px)return -1;
+    if(!GsCapture_PhotoCrop(x,y,10000-x,10000-y,px,1280,720)){free(px);return 0;}
+    SDL_Surface *image=SDL_CreateSurfaceFrom(1280,720,SDL_PIXELFORMAT_RGBA32,px,1280*4);
+    snprintf(part,sizeof(part),"%s.part",path);
+    if(image){ok=SDL_SavePNG(image,part);SDL_DestroySurface(image);}
+    free(px);
+    if(ok&&SDL_GetPathInfo(path,&info)){
+        /* the picture the map came with is kept, once */
+        snprintf(old,sizeof(old),"%.*s (original).png",(int)strlen(path)-4,path);
+        if(!SDL_GetPathInfo(old,&info))ok=SDL_RenamePath(path,old);
+    }
+    if(ok)ok=SDL_RenamePath(part,path);
+    if(!ok){fprintf(stderr,"map art: could not save %s: %s\n",path,SDL_GetError());SDL_RemovePath(part);return -1;}
+    fprintf(stderr,"map art: saved %s\n",path);
+    memset(&art[index],0,sizeof(art[index])); /* (the original menu reads it again too) */
+    return 1;
+}
 /* An added map's own PNG for the 3D selector: 512 x 512 RGBA (free it with free), NULL if it has none. */
 unsigned char *Port_StagePixels(int index){
     char path[600];SDL_PathInfo info;SDL_Surface *png,*rgba,*image;unsigned char *out=NULL;

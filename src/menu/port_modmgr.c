@@ -1668,23 +1668,26 @@ void Mm_ViewPair(s32 key0, s32 chara0, s32 costume0, s32 mod0, s32 key1, s32 cha
     }
 }
 
+/* The player's own view of a map (arena_map.inc): added to the tour's camera. */
+f32 gMapView[4]; /* yaw, pitch, distance, height */
 void Mm_MapDraw(int tick){
     extern s32 ChrView_PortStageReady(void);
     if(!gArenaViewer || !gChrView || !gBtlStage || !ChrView_PortStageReady() || gArenaStage<0)return;
     gArenaHide=1;
     OrbitCam_SetDistRange(1.f,130.f);
     int islands=gArenaStage==46 || gArenaStage==11, rock=gArenaStage==57;
+    f32 yaw=gMapView[0],pitch=gMapView[1],away=gMapView[2],up=gMapView[3];
     if(islands||rock){
         /* The islands' water and cliff mesh lie well above the world origin.
            Keep the entire arc above the island, away from the cliff walls. */
-        OrbitCam_SetDist(25.f);
-        OrbitCam_SetTarget(0.f,islands?-74.f:-20.f,0.f);
-        OrbitCam_SetAngles(-.2f,(islands?1.57f:3.14f)+.12f*sinf(tick*.0034906585f),0.f);
+        OrbitCam_SetDist(25.f+away);
+        OrbitCam_SetTarget(0.f,(islands?-74.f:-20.f)-up,0.f);
+        OrbitCam_SetAngles(-.2f+pitch,(islands?1.57f:3.14f)+.12f*sinf(tick*.0034906585f)+yaw,0.f);
     }else{
         if(tick==0)arenaGround=ModernFloor(0.f,.45f);
-        OrbitCam_SetDist(19.f+(tick<24?(24-tick)*.21f:0.f));
-        OrbitCam_SetTarget(0.f,arenaGround-2.8f,0.f);
-        OrbitCam_SetAngles(-.24f,3.14159265f+tick*.00174532925f,0.f);
+        OrbitCam_SetDist(19.f+(tick<24?(24-tick)*.21f:0.f)+away);
+        OrbitCam_SetTarget(0.f,arenaGround-2.8f-up,0.f);
+        OrbitCam_SetAngles(-.24f+pitch,3.14159265f+tick*.00174532925f+yaw,0.f);
     }
     Mm_Scene(NULL);
     Mm_TexReset();
