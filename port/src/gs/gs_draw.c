@@ -5933,10 +5933,42 @@ static int interp_show_next(void) {
     return 1;
 }
 
+/* The render thread's pictures and the game's grid of vertical blanks. The game waits for the whole tick's pictures
+   before it goes to its blanks (sceGsSyncPath in Gfx_EndFrame). The real picture's moment is counted from when the
+   in-between one was shown; with a heavy list (measured in split screen: 14.5 ms until the first picture, 7 ms for
+   the real one) it was done after the tick's last blank, so every tick came late although the thread had stood idle
+   for 12 ms before that picture: the fight ran at 84%, or skipped pictures to keep up. So a picture is not waited
+   for longer than lets the remaining ones be done by that blank; where there is time nothing changes.
+   BT4_INTERP_GRID=0: as before. */
+static uint64_t sInterpBlank;  /* when the first blank after the hand-over is due (0: no grid) */
+static uint64_t sInterpShowNs; /* what one of these pictures takes: the longest of late */
+void GsGpu_InterpGrid(uint64_t blank) { /* (from the game's thread while the render thread is idle) */
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT4_INTERP_GRID") == NULL || atoi(getenv("BT4_INTERP_GRID")) != 0;
+    }
+    sInterpBlank = on ? blank : 0;
+}
+static void interp_show_took(uint64_t ns) {
+    if (ns > 12000000ull) { /* (a hitch does not count for more) */
+        ns = 12000000ull;
+    }
+    sInterpShowNs = ns > sInterpShowNs ? ns : sInterpShowNs - (sInterpShowNs - ns) / 8;
+}
+
 /* When the tick's next picture is due. */
 static uint64_t interp_due(void) {
     uint64_t due = sInterpBlendShown + (uint64_t)(sInterpNext - 1) * (sInterpTickNs / (uint64_t)sInterpSteps);
-    return due > sInterpBlendTook ? due - sInterpBlendTook : 0; /* (replaying the list takes that long again) */
+    due = due > sInterpBlendTook ? due - sInterpBlendTook : 0; /* (replaying the list takes that long again) */
+    if (sInterpBlank != 0 && !sInterpUnlimited && Gs_RenderThreaded()) {
+        uint64_t end = sInterpBlank + sInterpTickNs - Port_BlankNs(); /* the tick's last blank */
+        uint64_t need = (uint64_t)(sInterpSteps - sInterpNext + 1) * sInterpShowNs + 1000000ull;
+        uint64_t last = end > need ? end - need : 0;
+        if (due > last) {
+            due = last;
+        }
+    }
+    return due;
 }
 
 /* With the render thread (BT3_GS_THREAD) the tick's pictures after the first are its: it shows each when it is due,
@@ -5975,6 +6007,7 @@ void GsGpu_InterpRun(void) {
             break;
         }
         if(sInterpUnlimited)sInterpBlendTook=gpu_now()-replayBegan;
+        interp_show_took(gpu_now() - replayBegan);
     }
     __atomic_store_n(&sInterpHurry, 0, __ATOMIC_RELEASE);
 }

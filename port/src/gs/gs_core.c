@@ -1716,6 +1716,11 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         uint64_t p0 = perf_now();
         walk_chain(tadr, tte, freeze_block);
         perf_waited(PG_COPY, p0);
+        {
+            extern unsigned long long Port_BlankDueNs(void); /* plat_stub.c */
+            extern void GsGpu_InterpGrid(uint64_t blank);    /* gs_draw.c: by when this tick's pictures have to be done */
+            GsGpu_InterpGrid((uint64_t)Port_BlankDueNs());   /* (the render thread is idle here) */
+        }
         render_post(2, tadr, tte);
     }
     if (gPerfOn) { Perf_GameTick(perfSlept, sThreaded); }
