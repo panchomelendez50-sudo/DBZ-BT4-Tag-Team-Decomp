@@ -904,7 +904,10 @@ static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim) {
         BtlPartner_Attach(chr, res, id);
     }
     if (clashPartnerOn(chr)) {
+        extern void BtlObjAnim_MixModel(FxObj *obj, s32 anim, f32 weight);
+
         BtlPartner_PlayAnim(chr, 0x19E + anim);
+        BtlObjAnim_MixModel(BtlObj_Get(chr->partner.objId), -1, 0.0f); /* (level: BtlChargePartner_Aim) */
     }
 }
 
@@ -988,6 +991,35 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     } else {
         sFireSize[chr->player] = 1000;
     }
+}
+
+/* The partner of a beam or chargeable technique aims with the fighter, right after its BtlAct_SetPitchMotion: motions 2 / 3
+   of its model = the charge (0) aimed up / down, 4 / 5 = the shot (1) aimed up / down. Without them it stays level, and so
+   does the model that also trades blows and throws (clash_partner=): those numbers are other motions there. */
+void BtlChargePartner_Aim(FxChr *chr, s32 cls) {
+    extern int Port_SkinChargePartnerFile(int code, int n), Port_SkinClashPartnerFile(int code);
+    extern void BtlObjAnim_MixModel(FxObj *obj, s32 anim, f32 weight);
+    extern s32 BtlObjAnim_GetModelMotion(FxObj *obj);
+    extern f32 BtlAct_GetPitchWeight(FxChr *chr);
+    FxObj *obj;
+    f32 t;
+    s32 code;
+    s32 motion;
+
+    if (!clashPartnerOn(chr) || sRushClass[chr->player] != 0) {
+        return;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    if (Port_SkinChargePartnerFile(code, cls - 2) == Port_SkinClashPartnerFile(code)) {
+        return;
+    }
+    obj = BtlObj_Get(chr->partner.objId);
+    motion = BtlObjAnim_GetModelMotion(obj);
+    if (motion != 0 && motion != 1) {
+        return;
+    }
+    t = BtlAct_GetPitchWeight(chr);
+    BtlObjAnim_MixModel(obj, motion * 2 + (t < 0.0f ? 3 : 2), t < 0.0f ? -t : t);
 }
 
 /* A rush technique with a charge partner: it copies the fighter frame by frame. Its motions: 0, 1 = the charge, 2, 3 = the

@@ -607,7 +607,11 @@ void BtlSuper_Finish(BtlSuperChr *chr, s32 cls) {
 extern void BtlChargePartner_Play(BtlSuperChr *chr, s32 cls, s32 motion); /* mi-version: charge_partner1..3= of a new fighter */
 extern void BtlClashPartner_Step(BtlSuperChr *chr, s32 loop);
 extern void BtlClashPartner_End(BtlSuperChr *chr);
+extern void BtlChargePartner_Aim(BtlSuperChr *chr, s32 cls);
+extern s32 BtlChargePartner_IsWith(void *chr);
 #else
+#define BtlChargePartner_Aim(chr, cls)
+#define BtlChargePartner_IsWith(chr) 0
 #define BtlChargePartner_Play(chr, cls, motion)
 #define BtlClashPartner_Step(chr, loop)
 #define BtlClashPartner_End(chr)
@@ -747,6 +751,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
         if (!(flagsB & 0x1000)) {
             BtlAct_SetPitchMotion(chr, BtlAnim_GetId(chr) + 7, BtlAnim_GetId(chr) + 0xE, aim);
+            BtlChargePartner_Aim(chr, cls);
         }
         if (aim) {
             BtlMove_Step(chr, 2, 5, 2, 0.0f, BTL_KMH(100.0f));
@@ -1149,6 +1154,10 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
     const s32 repel = cls != 2 || BtlCharApi_GetChara(BattleSide_GetObjId(chr->player)) != 117;
 
     if (phase == 0) {
+        BtlChargePartner_Play(chr, cls, 0);
+        if (BtlChargePartner_IsWith(chr)) { /* (the camera of the charge, to see it) */
+            BtlSuper_RequestCut(chr, cls);
+        }
         BtlAnim_Play(chr, SUPER_ANIM(cls, 0), 0.15f);
         BtlSuper_Begin(chr, cls, 0);
         BtlSuper_PlayStartSound(chr, cls, 0);
@@ -1170,6 +1179,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x149:
             aim = 1;
             BtlAnim_AdvanceThen(chr, SUPER_ANIM(cls, 1), 0.0f, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_SetClass(chr, cls);
             if (repel) BtlChar_SetFlag(chr, 0x53);
             break;
@@ -1177,6 +1187,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x128:
         case 0x14A:
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_SetObjUnk(chr);
             BtlSuper_VibrateCharge(chr);
             aim = 1;
@@ -1225,11 +1236,19 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
             if (BtlAnim_GetFrame(chr) < BtlObjAnim_QueryEvent(obj, 0x400, 0, 0)) {
                 aim = 1;
             }
+            if (BtlChargePartner_IsWith(chr)) {
+                if (BtlAnim_IsNew(chr)) {
+                    BtlChargePartner_Play(chr, cls, 1);
+                    ChrCam_EndCut(chr);
+                }
+                BtlClashPartner_Step(chr, 0);
+            }
             break;
         case 0x108:
         case 0x12A:
         case 0x14C:
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 0);
             BtlSuper_ShakeOnEvent(chr, cls, 1);
             BtlSuper_Recoil(chr, cls, 1);
             if (++*timer > BTL_SUPER_TIMEOUT) {
@@ -1243,6 +1262,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x10B:
         case 0x12D:
         case 0x14F:
+            BtlClashPartner_Step(chr, 0);
             if (cls == 3 && Bt4Balance_FasterRecovery(chr)) BtlAnim_SetStep(chr, 3.0f);
             if (BtlAnim_Advance(chr, 0)) {
                 chr->work[1] = 1;
@@ -1251,6 +1271,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         }
         if (!(BtlSuper_GetFlags(chr, cls) & 0x1000)) {
             BtlAct_SetPitchMotion(chr, BtlAnim_GetId(chr) + 7, BtlAnim_GetId(chr) + 0xE, aim);
+            BtlChargePartner_Aim(chr, cls);
         }
         if (aim) {
             BtlMove_Step(chr, 2, 5, 2, 0.0f, BTL_KMH(100.0f));
@@ -1299,6 +1320,11 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+        s32 next = BtlAct_GetRequested(chr);
+
+        if (next < 0x130 || next > 0x132) { /* (a beam clash keeps the partner) */
+            BtlClashPartner_End(chr);
+        }
         BtlSuper_Leave(chr, cls);
     }
 }
