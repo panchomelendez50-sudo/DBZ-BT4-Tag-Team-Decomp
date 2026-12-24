@@ -9,15 +9,15 @@ static struct { unsigned flags; } battle;
 #include "../../../src/battle/spectator_collision.inc"
 s32 *gColMeshBase;
 SpecStage *gBtlStage;
-static HeapBlock allocation;
-HeapBlock *Heap_FindBlock(u32 data){return data==(u32)gColMeshBase?&allocation:NULL;}
+static u32 stageStart,stageSize; /* the buffer: the collision block lies inside it, not at its start */
+u32 Battle_StageBufferLeft(u32 address){return address>=stageStart && address-stageStart<stageSize?stageSize-(address-stageStart):0;}
 
 int main(void) {
     struct {int storage[64];ColMesh mesh;SpecStageZone zone;SpecStageRec record;} blob __attribute__((aligned(16)))={0};
     int *storage=blob.storage,saved[64];
     ColMesh *mesh=&blob.mesh;*mesh=(ColMesh){1,1,3,0,8,16};
     SpecStageZone *zone=&blob.zone;SpecStageRec *record=&blob.record;
-    allocation.dataSize=sizeof(blob);
+    stageStart=(u32)&blob-0x80;stageSize=sizeof(blob)+0x80;
     ColNode *node=(ColNode *)storage;ColPoly *poly=(ColPoly *)(storage+8);ColVec *v=(ColVec *)(storage+16);
     SpecStage stage={0};SpecStageObject object={0};
     float from[4]={0,0,-3,1},to[4]={0,0,3,1};Vec4 eye={0,0,3,1},previous={0,0,-3,1};
@@ -39,6 +39,7 @@ int main(void) {
     assert(SpecCamera_StageRay(from,to)<1);
     object.state=1;assert(SpecCamera_StageRay(from,to)==1);
     record->broken=1;assert(SpecCamera_StageRay(from,to)<1);
+    stageSize=0;assert(SpecCamera_StageRay(from,to)==1);stageSize=sizeof(blob)+0x80;assert(SpecCamera_StageRay(from,to)<1);
     battle.flags=BATTLE_FLAG_LOADING;assert(SpecCamera_StageRay(from,to)==1);
     puts("PASS: native BVH leaves; two-sided walls; camera clearance; non-solid filtering; intact/broken object meshes; loading guard; no collision-world writes.");
     return 0;
