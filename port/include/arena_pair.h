@@ -7,7 +7,7 @@ typedef struct {
     int team, count, cursor, cost, ids[5], sets;
     int skin, mod, form, tile, merged; /* merged: the capsule set and the costume are one step */
     char name[64], title[40], outfit[48];
-    char art[42][700]; /* grid 0..34, forms 35..41 */
+    char art[47][700]; /* grid 0..34, forms 35..41, the team's places 42..46 */
 } ArenaSideFrame;
 typedef struct {
     int visible,stage,col,row,rows,focus,cursor,count,grid[6],tracks[5],age,ready,preview,exitTick,clock,focusAge,moveAge,dir,confirmed,photo,photoSerial; /* photo: 1 taking it, 2 saved, 3 failed */

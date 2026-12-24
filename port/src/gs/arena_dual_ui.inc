@@ -574,7 +574,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             bevel(pt(base-4,303),pt(base+397,366),10*u,deep);
             for(int k=0;k<5;k++){
                 float x=base+9+k*53;
-                if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x,312,false,46);
+                if(f.ids[k]>=0)chip(f.ids[k]>=1024?42+k:0,f.ids[k],x,312,false,46);
                 else label(x+23,325,19,paper,k==f.cursor?"+":"–",1,330,k==f.cursor);
                 if(k==f.cursor)fill(x,361,46,3,cursor);
             }
@@ -620,7 +620,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     hexagon(pt(x+42,569),45*u,40*u,hx);dl->AddConvexPolyFilled(hx,6,hot?rimColor:IM_COL32(232,251,255,255));
                     hexagon(pt(x+42,569),42*u,37*u,hx);dl->AddConvexPolyFilled(hx,6,IM_COL32(20,110,122,255));
                 }
-                if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x+3,530,hot,78);
+                if(f.ids[k]>=0)chip(f.ids[k]>=1024?42+k:0,f.ids[k],x+3,530,hot,78);
                 else label(x+42,548,35,paper,k==f.count?"+":"–",1,330,hot);
                 if(hot)slide(first,-4*q.lift*u,-4*q.lift*u);
                 rimColor=cursor;

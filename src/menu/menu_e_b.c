@@ -1210,7 +1210,8 @@ static int ModernTeamFrame(void){
         if(!side)continue;
         int st=side->state;
         if(st==TEAMSEL_ST_CUSTOM || st==TEAMSEL_ST_PANEL || st==TEAMSEL_ST_PANEL_HELP)show=0;
-        if(st==TEAMSEL_ST_GRID || st==TEAMSEL_ST_FORM || st==TEAMSEL_ST_PLATE || st==TEAMSEL_ST_COLOR || st==TEAMSEL_ST_TEAM)selecting=1;
+        if(st==TEAMSEL_ST_GRID || st==TEAMSEL_ST_FORM || st==TEAMSEL_ST_PLATE || st==TEAMSEL_ST_COLOR || st==TEAMSEL_ST_TEAM ||
+           st==PORT_ST_ZW || st==PORT_ST_ZWFORM)selecting=1;
         f->team=1; f->cursor=side->cur; f->cost=0; f->sets=gTeamSel->plateCount[i];
         f->count=(unsigned)side->memberCount<=5?side->memberCount:0;
         for(int k=0;k<5;k++)f->ids[k]=k<f->count?side->member[k].chara:-1;
@@ -1218,7 +1219,7 @@ static int ModernTeamFrame(void){
         /* A mod's member: its own portrait, not the one of the fighter it is built on. */
         for(int own=0;own<f->count;own++)if(side->member[own].color>=8){
             f->ids[own]=1024+own;
-            Port_ArenaArtPath(Port_SkinMod((side->member[own].color-8)/4),f->art[36+own]);
+            Port_ArenaArtPath(Port_SkinMod((side->member[own].color-8)/4),f->art[42+own]);
         }
         int slot=side->cur;
         if((st==TEAMSEL_ST_TEAM || st==TEAMSEL_ST_DONE) && slot>=f->count)slot=0;
@@ -1236,6 +1237,29 @@ static int ModernTeamFrame(void){
         a[0]=1;a[1]=i;a[3]=st==TEAMSEL_ST_DONE?7:st;a[7]=m->plate;f->merged=!Port_NetSession();
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
         if(st==TEAMSEL_ST_GRID && c->id>=TS_RANDOM&&c->id<=TS_CUSTOM){f->tile=2+c->id-TS_RANDOM;continue;}
+        if(st==TEAMSEL_ST_GRID && c->id==TS_ZW){f->tile=1;continue;}
+        int reelForms=0;
+        if(!sTagSelectActive && (st==PORT_ST_ZW || st==PORT_ST_ZWFORM ||
+           ((st==TEAMSEL_ST_PLATE||st==TEAMSEL_ST_COLOR) && (sZwSel[i]>=0||sZwRandom[i])))){
+            /* The custom characters' reel of this side, as the duel's panel shows it: while the other side was still
+               choosing, the panel stayed up with the game's own grid and the reel moved unseen under it. */
+            int reel=PortZw_ReelCount(),at=sZwRow[i]*7+sZwCol[i],rows=(reel+6)/7,first=sZwRow[i]-2;
+            if(sZwCount<1 || at<0 || at>=reel)continue;
+            if(first>rows-5)first=rows-5;
+            if(first<0)first=0;
+            a[4]=at-first*7;a[5]=first;a[6]=rows;
+            for(int cellAt=0;cellAt<35;cellAt++){
+                int entry=first*7+cellAt;
+                a[18+cellAt]=entry<sZwCount?1024+entry:entry<reel?257+entry-sZwCount:TS_EMPTY;
+                if(entry<sZwCount)Port_ArenaArtPath(Port_SkinMod(sZwSkin[entry]),f->art[cellAt]);
+            }
+            if(at>=sZwCount){f->tile=5+at-sZwCount;continue;}
+            reelForms=sZwForms[at];
+            for(int formAt=0;formAt<reelForms;formAt++){
+                a[11+formAt]=1024+formAt;
+                Port_ArenaArtPath(Port_SkinMod(sZwForm[at][formAt]),f->art[35+formAt]);
+            }
+        }
         int id=st==TEAMSEL_ST_DONE||st==TEAMSEL_ST_TEAM?m->chara:side->chara;
         if(sZwRandom[i]&&st!=TEAMSEL_ST_TEAM&&st!=TEAMSEL_ST_DONE){f->tile=4+sZwRandom[i];continue;}
         int code=st==TEAMSEL_ST_TEAM||st==TEAMSEL_ST_DONE?m->color:st==TEAMSEL_ST_COLOR&&sZwSel[i]>=0?PORT_SKIN_CODE(sZwSel[i],PORT_COSTUME(m->color)):PortZw_TeamCode(i);
@@ -1250,9 +1274,10 @@ static int ModernTeamFrame(void){
             memcpy(f->name,info.white[0]?info.white:info.name,info.white[0]?sizeof info.white:sizeof info.name);
             memcpy(f->title,info.yellow,sizeof info.yellow);
             f->name[sizeof f->name-1]=f->title[sizeof f->title-1]=0;
-            Port_ArenaArtPath(mod,f->art[35]);
             f->skin=skin;f->mod=mod;f->form=0;
-            a[2]=id;a[8]=PORT_COSTUME(code);a[9]=Port_SkinCostumes(skin);a[10]=1;a[11]=1024;
+            if(!reelForms){Port_ArenaArtPath(mod,f->art[35]);a[11]=1024;reelForms=1;}
+            else for(int formAt=0;formAt<reelForms;formAt++)if(sZwForm[sZwRow[i]*7+sZwCol[i]][formAt]==skin)f->form=formAt;
+            a[2]=id;a[8]=PORT_COSTUME(code);a[9]=Port_SkinCostumes(skin);a[10]=reelForms;
             if(!Port_SkinCostumeName(skin,a[8]+1,f->outfit,sizeof f->outfit))Bt4Costume_NameOf(f->outfit,sizeof f->outfit,NULL,0,a[8]);
             continue;
         }
