@@ -208,6 +208,13 @@ void TeamSel_RemoveMember(s32 side, s32 idx) {
             gTeamSel->side[side]->member[i] = gTeamSel->side[side]->member[i + 1];
         }
         memset(&gTeamSel->side[side]->member[gTeamSel->side[side]->memberCount - 1], 0, sizeof(TsMember));
+#ifdef PORT
+        if (!sTagSelectActive && idx >= 0) { /* (the custom characters remembered move with their slots) */
+            for (i = idx; i < gTeamSel->side[side]->memberCount - 1; i++) {
+                sZwMem[side][i] = sZwMem[side][i + 1];
+            }
+        }
+#endif
         gTeamSel->side[side]->member[gTeamSel->side[side]->memberCount - 1].chara = -1;
     }
 }
@@ -946,6 +953,7 @@ void TeamSel_Init(s32 section) {
             }
         }
         sTeamSkin[i]=0;sZwSel[i]=-1;sZwRandom[i]=0;
+        memcpy(sZwMem[i],sZwMemSaved[i],sizeof(sZwMem[i]));
         PortZw_GridLoad(i);
         if (i == 0 && getenv("BT3_BACKGROUND_TEST") && getenv("BT4_ZW_PICK_AUDIT"))
             fprintf(stderr, "ZW team selector: stock=%d warriors=%d cells=%d\n",
@@ -2004,8 +2012,9 @@ f32 TeamSel_Input(s32 *result) {
                 }
                 /* the CUSTOM tile opens the custom characters' reel, as in the duel's select */
                 if (CUR_CELL.id==TS_ZW && sZwCount>0 && (gPad[i].gamePressed & 0x200)) {
-                    sZwRow[CUR_N]=0;sZwCol[CUR_N]=0;sZwPick[CUR_N]=0;
-                    CUR_MEMBER.customCol=0;
+                    PortZw_MemOpen(CUR_N, &sZwMem[CUR_N][CUR_SIDE->cur]);
+                    CUR_MEMBER.customCol=sZwCol[CUR_N];
+                    CUR_MEMBER.form=0;
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_form", 1);
                     CUR_SIDE->mask = 1;
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_off_start");
@@ -2373,6 +2382,8 @@ f32 TeamSel_Input(s32 *result) {
                         CUR_MEMBER.chara=CUR_SIDE->chara=Port_SkinChara(sZwSel[CUR_N]);
                         CUR_MEMBER.color=PORT_SKIN_CODE(sZwSel[CUR_N],CUR_MEMBER.color);
                         sTeamSkin[CUR_N]=CUR_MEMBER.color;
+                        if(!sTagSelectActive)
+                            PortZw_MemStore(&sZwMem[CUR_N][CUR_SIDE->cur],sZwSel[CUR_N],sZwRandom[CUR_N],(CUR_MEMBER.color-8)&3);
                         if(CUR_MEMBER.plate>0)CUR_ITEMS=TS_SAVE->custom[PortZw_TeamPreset(CUR_N)].set[CUR_MEMBER.plate-1];
                         else memset(&CUR_ITEMS,0,sizeof(TsItemSet));
                         TeamSel_ClipGoto(CUR_N+3,CUR_N,sZwClip[CUR_N],"fl_off_start");
@@ -2404,6 +2415,9 @@ f32 TeamSel_Input(s32 *result) {
 #ifdef PORT
                         if (sZwRandom[CUR_N]) {
                             TeamSel_ClipGoto(CUR_N + 3, CUR_N, sZwClip[CUR_N], "fl_off_start");
+                            if (!sTagSelectActive) {
+                                PortZw_MemStore(&sZwMem[CUR_N][CUR_SIDE->cur], -1, sZwRandom[CUR_N], CUR_MEMBER.color);
+                            }
                         }
                         if (CUR_CELL.id == TS_RANDOM || sZwRandom[CUR_N]) {
                             sZwRandom[CUR_N] = 0;
@@ -2614,11 +2628,11 @@ f32 TeamSel_Input(s32 *result) {
                 Snd_PlaySe(2, up ? 2 : 1);
             } else if (gPad[i].gamePressed & 0x200) {
                 if (!forms && at < sZwCount && sZwForms[at] > 1) { /* into its forms */
-                    sZwPick[CUR_N] = 0;
+                    sZwPick[CUR_N] = PortZw_MemForm(CUR_N, at);
                     Flash_GotoLabel((&gTeamSel->flash[CUR_N+3]), "fl_form", 1);
                     CUR_SIDE->mask = 1;
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
-                    CUR_MEMBER.form = 0;
+                    CUR_MEMBER.form = sZwPick[CUR_N];
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_on_start");
                     PortZw_SetChips(CUR_N, 1);
                     PortZw_Hover(CUR_N, 1);
@@ -2642,7 +2656,11 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
                     gTeamSel->colorCount[CUR_N] = skin < 0 ? 2 : Port_SkinCostumes(skin);
-                    CUR_MEMBER.color = 0;
+                    CUR_MEMBER.color = sTagSelectActive ? 0 : PortZw_MemCostume(&sZwMem[CUR_N][CUR_SIDE->cur], skin,
+                                                                                sZwRandom[CUR_N], gTeamSel->colorCount[CUR_N]);
+                    if (skin >= 0) {
+                        PortZw_CostumeFace(CUR_N, CUR_MEMBER.color);
+                    }
                     CUR_SIDE->state = TEAMSEL_ST_PLATE;
                     Snd_PlaySe(1, 1);
                 }
@@ -2860,6 +2878,11 @@ s32 TeamSel_Run(s32 section) {
                 ColorFade_StartOut(0, 0, 0, 0x14);
                 gTsProgress->team[0] = *(TsTeam *)gTeamSel->side[0];
                 gTsProgress->team[1] = *(TsTeam *)gTeamSel->side[1];
+#ifdef PORT
+                if (!sTagSelectActive) {
+                    memcpy(sZwMemSaved, sZwMem, sizeof(sZwMemSaved));
+                }
+#endif
                 gTsProgress->stageCell = gTeamSel->stage->col + gTeamSel->stage->row * TS_STAGE_COLS;
                 gTsProgress->bgm = gTeamSel->bgmIds[gTeamSel->stage->bgm];
             }

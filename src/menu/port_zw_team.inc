@@ -288,6 +288,10 @@ static void PortZw_GridChoose(s32 side,s32 at) {
     }
 }
 
+#include "port_zw_memory.inc"
+/* Each slot's last custom character: as chosen in this visit, and as the last battle left them (gTsProgress's twin). */
+static ZwMemory sZwMem[2][TS_MEMBER_MAX], sZwMemSaved[2][TS_MEMBER_MAX];
+
 /* Whether what a side looks at (or chose) is the random entry of the custom characters, and its name lines. */
 static s32 PortZw_OnModsRandom(s32 side) {
     return sZwRandom[side] == 2 || (gTeamSel->side[side]->state == PORT_ST_ZW && PortZw_ReelCount() > sZwCount + 1 &&
