@@ -404,6 +404,33 @@ void Bt4Costume_SetCaptionName(void *storage, const char *name) {
 }
 #endif
 
+#ifdef PORT
+/* (mi-version) The name of one of the game's costumes (color 0.., negative: the damaged one), for the select's panel. */
+void Bt4Costume_NameOf(char *out, s32 max, const void *text, s32 chara, s32 color) {
+    extern int Port_GameProfileEnglish(void);
+    extern s32 Bt4_GokuOutfitLabelChara(s32 chara);
+    char name[128];
+
+    name[0] = 0;
+    if (color < 0 || Bt4_DamageBase(chara, color) >= 0) {
+        strcpy(name, Port_GameProfileEnglish() ? "Damaged" : "Da\303\261ado");
+    } else if (chara == BT4_VIDEL && color == BT4_VIDEL_EXCLUSIVE_SLOT) {
+        strcpy(name, "Gran Saiyamana");
+    } else if (Bt4Costume_IsGohanSaiyaman(chara, color)) {
+        strcpy(name, "Traje negro de Saiyaman");
+    } else if (chara == BT4_GINYU && color == BT4_GINYU_TAGOMA_OUTFIT) {
+        strcpy(name, "Tagoma");
+    } else if (text != NULL && !Bt4Costume_Grant(chara, color)) {
+        const u32 *row = (const u32 *)((const u8 *)text + ((const u32 *)text)[1 + Bt4_GokuOutfitLabelChara(chara)]);
+        u32 offset = row[1 + color] & ~3u;
+
+        if (offset >= (u32)(color + 2) * 4 && offset <= 65536u) Bt4Costume_Utf8(name, (const u16 *)((const u8 *)row + offset));
+    }
+    if (!name[0]) sprintf(name, Port_GameProfileEnglish() ? "Costume %d" : "Traje %d", color + 1);
+    snprintf(out, max, "%s", name);
+}
+#endif
+
 /* BT4 uses the left-pointing atlas arrow for both costume controls. Keep the
    right control's UV mirrored, in every selector which uses that movie. */
 void Bt4Costume_FixArrows(Flash *flash) {

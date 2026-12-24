@@ -1002,11 +1002,13 @@ static f32 sMvExtraYaw[2];
 static s32 sMvExtraKey = -1; /* what the second model of a pair is (Mm_ViewPair's key) */
 static int arenaRejected=-1,arenaPairCanRead,arenaWanted,arenaDisplayed=-1,arenaFrontMod=-1;
 extern int gArenaStale,gArenaPublished;
-extern void *Port_ArenaPose(int);
+extern void *Port_ArenaPose(int, int);
+extern int Port_ArenaFit(int mod);
 extern s32 Port_ModCostumeCode(s32 mod, s32 costume);
 static MmFile arenaBack[3];
 static void *arenaSecondMotion;
 static s32 arenaSecondModel=-1; /* stays valid while the next costume loads */
+static s32 arenaSecondMod=-1; /* (the mod it is of) */
 static void Mm_FilterPair(void) {
     extern void BtlObj_ArenaPair(s32, s32);
     s32 left = gChrView->cur && ChrView_IsVisible() ? gChrView->cur->obj : -1;
@@ -1131,6 +1133,19 @@ static f32 Arena_FitScale(f32 base, f32 dist, f32 height, MmCharaInfo *info, f32
     if (!info || !(info->dist > 0.01f)) return fallback;
     return base * dist * height / (0.647f * info->dist);
 }
+/* (mi-version) The camera of what stands in the select: a mod's by its own body's height, as the first fighter's by his;
+   its template's was measured for another one (a giant's place made a mod tiny, a child's cut its head off). */
+static MmCharaInfo *Arena_Info(s32 chara, s32 mod) {
+    static MmCharaInfo own;
+    MmCharaInfo *base;
+    s32 fit = gArenaViewer && mod >= 0 ? Port_ArenaFit(mod) : 0;
+
+    if (fit <= 0 || (base = ChrView_GetCharaInfo(0)) == NULL) return Mm_CharaInfo((u32)chara);
+    own = *base;
+    own.targetY *= (f32)fit / 1000.0f;
+    own.dist *= (f32)fit / 1000.0f;
+    return &own;
+}
 static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
     s32 k;
     s32 busy = ChrView_IsLoading();
@@ -1156,7 +1171,7 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
                     extern int gPortVariant;
                     void *motion=NULL;
                     if(gPortVariant && (sMvExtraMod[k]<0 || !Port_ModIsWarrior(sMvExtraMod[k]))){
-                        motion=Port_ArenaPose(e->want);
+                        motion=Port_ArenaPose(e->want,sMvExtraCostume[k]&4095);
                         if(!motion && sMvExtraMod[k]<0){
                             e->shown=e->want;
                             Port_ModPreview(sMvMod);
@@ -1170,7 +1185,7 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
                     memcpy(e->file,arenaBack,sizeof tmp);
                     memcpy(arenaBack,tmp,sizeof tmp);
                     e->shown=e->want;
-                    arenaDisplayed=sMvExtraKey;arenaSecondModel=e->want;
+                    arenaDisplayed=sMvExtraKey;arenaSecondModel=e->want;arenaSecondMod=sMvExtraMod[k];
                 }
                 e->obj = BtlObj_Create(3, e->file, 1);
                 Port_ClashLog((int)k, "rbdbg obj", 0, (int)e->obj, 0); /* DBG */
@@ -1280,7 +1295,7 @@ static void Mm_ExtrasUpdate(f32 dist, f32 mainFeet, f32 mainH) {
             /* The shared orbit camera is based on J1. Use J2's committed model,
                not the next request, to convert its requested height to world units. */
             s = Arena_FitScale(e->base,dist,Mx_SizeFracY(e->place[2]),
-                               Mm_CharaInfo((u32)arenaSecondModel),s);
+                               Arena_Info(arenaSecondModel,arenaSecondMod),s);
             /* Match the centered roster at widths beyond 16:9. */
             int widthMilli=Port_PageAspectMilli();
             ox *= (widthMilli>1778?1778.f:(f32)widthMilli)/1333.33333f;
@@ -1708,7 +1723,7 @@ void Mm_ViewPairDraw(const f32 *place0, f32 yaw0, const f32 *place1, f32 yaw1) {
         f32 fixed[3]={place0[0],409.0f,place0[2]};
         Mx_Begin();
         arenaGround=0.f;
-        Mm_PlaceModel(Mm_CharaInfo((u32)sMvChara),o,fixed,&sMvYaw,0,&dist,&fy,&hf);
+        Mm_PlaceModel(Arena_Info(sMvChara,arenaFrontMod),o,fixed,&sMvYaw,0,&dist,&fy,&hf);
         if(o){
             f32 *m=(f32 *)(o+0x9A0);
             m[13]+=Mx_SizeFracY(place0[1]-fixed[1])/1.115f*dist;

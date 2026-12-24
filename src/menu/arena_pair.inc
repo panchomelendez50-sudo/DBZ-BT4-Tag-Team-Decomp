@@ -23,6 +23,8 @@ extern void Port_ArenaArtPath(int mod,char *path);
 static void Arena_Art(int skin,char *dst){
     if(skin>=0 && skin<Port_SkinCount())Port_ArenaArtPath(Port_SkinMod(skin),dst);
 }
+extern int Port_SkinCostumeName(int skin,int number,char *out,int max);
+extern void Bt4Costume_NameOf(char *out,s32 max,const void *text,s32 chara,s32 color);
 static int Arena_ReadSide(int side,ArenaSideFrame *out) {
     CharSelSide *s=gCharSel->side[side];
     int i,n,j,first,at,idx,skin=-1,mod=-1,model,color=0,form=0;
@@ -46,12 +48,28 @@ static int Arena_ReadSide(int side,ArenaSideFrame *out) {
     }
     if(s->state==CHARSEL_ST_GRID && cell->id==MCHR_ZW){out->tile=1;return 0;}
     if(s->state==CHARSEL_ST_COLOR || s->state==CHARSEL_ST_DONE)color=PORT_COSTUME(s->colorPlate);
-    if(s->state==PORT_ST_ZW || s->state==PORT_ST_ZWFORM || sZwSel[side]>=0 ||
+    if(s->state==PORT_ST_ZW || s->state==PORT_ST_ZWFORM || sZwSel[side]>=0 || (sZwRandom[side] && s->state!=CHARSEL_ST_DONE) ||
        (s->state==CHARSEL_ST_DONE && gPortSelSkin[side]>=8)){
         PortModInfo m;
+        int reel=PortZw_ReelCount(side); /* (the two random entries come after the characters) */
         if(zcount<1 || zcount>PORT_ZW_MAX)return 0;
-        at=Arena_Index(sZwRow[side],sZwCol[side],zcount);
+        at=Arena_Index(sZwRow[side],sZwCol[side],reel);
         if(at<0)return 0;
+        a[6]=(reel+6)/7;first=sZwRow[side]-2;
+        if(first>a[6]-5)first=a[6]-5;
+        if(first<0)first=0;
+        a[4]=at-first*7;a[5]=first;
+        for(i=0;i<35;i++){
+            j=first*7+i;
+            a[18+i]=j<zcount?1024+j:j<reel?257+j-zcount:MCHR_EMPTY;
+            if(j<zcount)Arena_Art(sZwRoster[side].skin[j],out->art[i]);
+        }
+        if(at>=zcount){
+            if(s->state!=CHARSEL_ST_DONE){out->tile=5+at-zcount;return 0;}
+            for(i=0;i<zcount && at>=zcount;i++) /* drawn: where the one it gave is */
+                for(j=0;j<sZwRoster[side].forms[i];j++)if(sZwRoster[side].form[i][j]==(gPortSelSkin[side]-8)/4){at=i;break;}
+            if(at>=zcount)return 0;
+        }
         n=sZwRoster[side].forms[at];
         if(n<1 || n>5)return 0;
         if(s->state==PORT_ST_ZW)skin=sZwRoster[side].skin[at];
@@ -70,15 +88,6 @@ static int Arena_ReadSide(int side,ArenaSideFrame *out) {
         model=Port_SkinChara(skin);
         a[9]=Port_SkinCostumes(skin);
         if(color>=4 || color<0 || color>=a[9])return 0;
-        a[6]=(zcount+6)/7;a[5]=sZwRow[side];first=a[5]-2;
-        if(first>a[6]-5)first=a[6]-5;
-        if(first<0)first=0;
-        a[4]=at-first*7;a[5]=first;
-        for(i=0;i<35;i++){
-            j=first*7+i;
-            a[18+i]=j<zcount?1024+j:MCHR_EMPTY;
-            if(j<zcount)Arena_Art(sZwRoster[side].skin[j],out->art[i]);
-        }
         for(i=0;i<n;i++){
             a[11+i]=1024+i;
             Arena_Art(sZwRoster[side].form[at][i],out->art[35+i]);
@@ -105,6 +114,8 @@ static int Arena_ReadSide(int side,ArenaSideFrame *out) {
     }
     if(model<0 || model>=250 || (model>=MCHR_RANDOM && model<=MCHR_EMPTY))return 0;
     out->damaged=outfitDamage[side] && (s->state==CHARSEL_ST_COLOR||s->state==CHARSEL_ST_DONE);
+    if(skin<0 || !Port_SkinCostumeName(skin,color+1,out->outfit,sizeof out->outfit))
+        Bt4Costume_NameOf(out->outfit,sizeof out->outfit,skin<0?gCharSel->costumeText:NULL,skin<0?model:0,color);
     a[2]=model;a[8]=color;a[10]=n;out->skin=skin;out->mod=mod;out->form=form;
     return 1;
 }

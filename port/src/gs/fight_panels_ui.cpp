@@ -18,6 +18,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "fight_panels.h"
+#include "gs_texpack.h"
 #include "bt4_eye_anchors.h"
 extern "C" uint8_t *Port_BankLoad(const char *path, long *size);
 
@@ -149,7 +150,7 @@ static int csm1(int i) {
 }
 
 // The portrait file at path as RGBA (256 x 512 x 4 bytes, the PS2's alpha doubled). 1 = read.
-static int portrait_rgba(const char *path, uint8_t *rgba, uint32_t *signature = NULL) {
+static int portrait_rgba(const char *path, uint8_t *rgba, uint32_t *signature = NULL, int *hd = NULL) {
     FILE *fp = fopen(path, "rb");
     long len = 0;
     uint8_t *pk;
@@ -193,6 +194,17 @@ static int portrait_rgba(const char *path, uint8_t *rgba, uint32_t *signature = 
                     memcpy(&mem[(addr32(2, x, y) * 4) & 0xFFFFC], &data[(y * 128 + x) * 4], 4);
                 }
             }
+            if (hd) { // the texture pack's own picture of it, named after its blocks as the GS holds them
+                uint8_t *blocks = (uint8_t *)malloc(131072);
+                uint32_t colours[256];
+                for (int i = 0; i < 256; i++) memcpy(&colours[i], clut + csm1(i) * 4, 4);
+                if (blocks) {
+                    for (uint32_t y = 0, n = 0; y < 512; y += 16)
+                        for (uint32_t x = 0; x < 256; x += 16, n += 256) memcpy(blocks + n, mem + (addr8(4, x, y) & 0xFFF00), 256);
+                    *hd = TexPack_FindArt(blocks, 256, 512, colours);
+                }
+                free(blocks);
+            }
             for (uint32_t y = 0; y < ART_H; y++) { // read back as the 8-bit picture
                 for (uint32_t x = 0; x < ART_W; x++) {
                     memcpy(rgba + (y * ART_W + x) * 4, &pal[mem[addr8(4, x, y) & 0xFFFFF] * 4], 4);
@@ -210,6 +222,13 @@ extern "C" int Port_ProfilePortraitPath(int chara,char *out,int capacity);
 extern "C" int Port_ProfileRosterPortrait(int chara,unsigned char *rgba) {
     char path[FP_PATH];
     return Port_ProfilePortraitPath(chara,path,sizeof(path))&&portrait_rgba(path,rgba);
+}
+/* A roster portrait (`file`: a mod's own, NULL the fighter's), and which picture of the texture pack replaces it, -1 none. */
+extern "C" int Port_RosterPortraitHD(int chara,const char *file,unsigned char *rgba,int *hd) {
+    char path[FP_PATH];
+    *hd=-1;
+    if(!file && !Port_ProfilePortraitPath(chara,path,sizeof(path)))return 0;
+    return portrait_rgba(file?file:path,rgba,NULL,hd);
 }
 extern "C" int Port_CachedFighterName(int,char *,int);
 extern "C" int Port_GameProfileLanguage(void);

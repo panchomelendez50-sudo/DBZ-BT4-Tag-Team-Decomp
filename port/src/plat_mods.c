@@ -2120,6 +2120,7 @@ static void warrior_column(uint8_t *dst, const uint8_t *src, const uint16_t (*ro
 #define WARRIOR_ULT_POSE 0x16B /* the Ultimate's opening pose (action 0x105, src/battle/btl_act_f.c) */
 
 static uint8_t *read_all(const char *path, long *len);
+int Port_ModPreviewIsWarrior(void);
 
 typedef struct WarriorPak {
     uint8_t *d;
@@ -2589,11 +2590,81 @@ static int arena_pose_valid(const uint8_t *p,uint32_t size){
     }
     return 1;
 }
-void *Port_ArenaPose(int id){
+#include "arena_pose.inc"
+/* (mi-version) The body of a mod's costume (0..3; the first when it has not that one). */
+static int arena_mod_body(const Mod *m,int dress,ArenaBody *b){
+    char path[700];
+    WarriorPak pak;
+    uint32_t size=0;
+    long len=0;
+    int ok=0;
+    memset(&pak,0,sizeof pak);
+    mod_file(m,dress,path,sizeof path);
+    if(path[0] && path[0]!=' ' && (pak.d=read_all(path,&len))!=NULL && len>=16){
+        const uint8_t *part;
+        pak.len=len;memcpy(&pak.n,pak.d,4);
+        part=pak.n<=4096?warrior_part(&pak,2,&size):NULL;
+        ok=part && size>=0x80 && arena_body(part,size,b);
+    }
+    free(pak.d);
+    return ok;
+}
+/* How far the camera stands for a mod's body, in thousandths of the first fighter's distance; 0 not known. */
+static int arena_fit_of(const ArenaBody *b){
+    float r=b->tall/16.3f;
+    r=r<1.f?powf(r,.65f):r;
+    return (int)((r<.6f?.6f:r>4.f?4.f:r)*1000.f);
+}
+int Port_ArenaFit(int mod){
+    static struct{char dir[600];int fit;}seen[300];
+    static int count;
+    ArenaBody b;
+    int i;
+    if(mod<0 || mod>=sModCount || sMod[mod].problem)return 0;
+    for(i=0;i<count;i++)if(!strcmp(seen[i].dir,sMod[mod].dir))return seen[i].fit;
+    if(count==300)count=0;
+    i=count++;
+    snprintf(seen[i].dir,sizeof seen[i].dir,"%s",sMod[mod].dir);
+    seen[i].fit=0;
+    memset(&b,0,sizeof b);
+    if(arena_mod_body(&sMod[mod],0,&b)){
+        seen[i].fit=arena_fit_of(&b);
+        arena_body_free(&b);
+    }
+    return seen[i].fit;
+}
+/* A mod's own stance, its soles on the floor (NULL: it has none, or its body is not one this reads). */
+static uint8_t *arena_mod_pose(const Mod *m,int dress,uint32_t *size){
+    char path[700];
+    ArenaBody b;
+    uint8_t *d,*raw=NULL;
+    long len=0;
+    uint32_t n,from,to;
+    mod_file(m,8,path,sizeof path);
+    if(!path[0] || path[0]==' ' || (d=read_all(path,&len))==NULL)return NULL;
+    if(len>=16){
+        memcpy(&n,d,4);memcpy(&from,d+4,4);memcpy(&to,d+8,4);
+        if(n>0 && n<=4096 && to>from && to<=(uint64_t)len)raw=bpe_decode(d+from,(long)(to-from),size);
+    }
+    free(d);
+    memset(&b,0,sizeof b);
+    if(raw && arena_pose_valid(raw,*size) && arena_mod_body(m,dress,&b)){
+        arena_ground(raw,&b);
+        arena_body_free(&b);
+        return raw;
+    }
+    free(raw);
+    *size=0;
+    return NULL;
+}
+/* `dress`: the costume shown (0..3). A mod whose files answer (Port_ModPreview) stands in its own stance: the viewer's
+   is its template's, made for another body, and buried or lifted it. */
+void *Port_ArenaPose(int id,int dress){
     extern unsigned Port_GameBigAlloc(int);
     WarriorPak empty={0};
     uint32_t size=0;
-    uint8_t *p=warrior_menu_pose(id,&empty,&size);
+    uint8_t *p=sPreview!=NULL && !Port_ModPreviewIsWarrior()?arena_mod_pose(sPreview,dress&3,&size):NULL;
+    if(!p)p=warrior_menu_pose(id,&empty,&size);
     if((!p || !arena_pose_valid(p,size)) && id>0){ /* a place whose pose file is not one: the first fighter's stance */
         free(p);
         size=0;

@@ -157,6 +157,17 @@ extern void BtlScript_Restart(void);
 extern void BtlScript_Free(void);
 
 #define BATTLE_RES ((BattleRes *)((u8 *)gCommonRes + 0x20))
+#ifdef PORT
+/* (mi-version) Bytes of the battle's stage buffer from `address` to its end, 0 when it is not inside it. */
+u32 Battle_StageBufferLeft(u32 address) {
+    u32 base, size;
+
+    if (gCommonRes == NULL) return 0;
+    base = (u32)BATTLE_RES->stage;
+    size = BATTLE_RES->stageSize > 0 ? (u32)BATTLE_RES->stageSize : 0;
+    return base != 0 && address >= base && address - base < size ? size - (address - base) : 0;
+}
+#endif
 
 /* Returns the loader job pool. */
 BtlJobPool *BtlJob_GetPool(void) {

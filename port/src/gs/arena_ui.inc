@@ -88,12 +88,13 @@ static void arenaBadge(ImDrawList *dl,ImVec2 a,ImVec2 b){
     b=ImVec2(a.x+side,a.y+side);
     if(item->tex)dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)item->tex),a,b);
 }
-struct R5Hero {SDL_GPUTexture *tex;int key;char path[700];};
+struct R5Hero {SDL_GPUTexture *tex;int key;char path[700];int pack=-1;};
 static R5Hero heroes[2];
 struct ArenaModIcon {int size;char path[700];ArenaIcon icon;};
 static ArenaModIcon arenaModIcons[84];
 static unsigned arenaNextMod;
 extern "C" int Port_PortraitRGBA(const char*,unsigned char*);
+extern "C" int Port_RosterPortraitHD(int,const char*,unsigned char*,int*);
 /* The disc's oval pictures of the maps (64 x 64, 8 bits), copied as the menu opens: the drawing side never reads the
    game's memory. The packets of a picture are always at the same place. */
 static const unsigned kStageArt=5504;
@@ -106,9 +107,9 @@ extern "C" {
 unsigned char *Port_StagePixels(int index);
 }
 // The colours of a replacement's first level (the ovals are cut out by the drawing: its alpha is not needed).
-static unsigned char *arenaUnpack(const TexPackImage &img){
+static unsigned char *arenaUnpack(const TexPackImage &img,bool clear=false){ // clear: with its transparency
     const unsigned w=img.w,h=img.h;
-    if(!w||!h||w>1024||h>1024)return nullptr;
+    if(!w||!h||w>4096||h>4096)return nullptr;
     auto out=(unsigned char*)malloc((size_t)w*h*4);
     if(!out)return nullptr;
     if(!img.format)memcpy(out,img.data[0],(size_t)w*h*4);
@@ -127,10 +128,23 @@ static unsigned char *arenaUnpack(const TexPackImage &img){
         }
         for(unsigned y=0;y<4&&by+y<h;y++)for(unsigned x=0;x<4&&bx+x<w;x++){
             auto q=out+4*((by+y)*w+bx+x);const int *v=c[(b[4+y]>>(2*x))&3];
-            q[0]=v[0];q[1]=v[1];q[2]=v[2];
+            q[0]=v[0];q[1]=v[1];q[2]=v[2];q[3]=255;
+        }
+        if(clear&&img.format>1){
+            const unsigned char *s=b-8;
+            uint64_t bits=0;for(int k=2;k<8;k++)bits|=(uint64_t)s[k]<<(8*(k-2));
+            int g[8]={s[0],s[1]};
+            for(int k=2;k<8;k++)g[k]=s[0]>s[1]?((8-k)*s[0]+(k-1)*s[1])/7:k<6?((6-k)*s[0]+(k-1)*s[1])/5:k==6?0:255;
+            for(unsigned y=0;y<4&&by+y<h;y++)for(unsigned x=0;x<4&&bx+x<w;x++)
+                out[4*((by+y)*w+bx+x)+3]=img.format==3?g[(bits>>(3*(4*y+x)))&7]:((s[2*y+x/2]>>(x&1?4:0))&15)*17;
         }
     }
-    for(size_t i=0;i<(size_t)w*h;i++)out[4*i+3]=255;
+    if(!clear)for(size_t i=0;i<(size_t)w*h;i++)out[4*i+3]=255;
+    else{ // (the console's own scale: 128 is solid)
+        unsigned char top=0;
+        for(size_t i=0;i<(size_t)w*h;i++)top=ImMax(top,out[4*i+3]);
+        if(top<=129)for(size_t i=0;i<(size_t)w*h;i++)out[4*i+3]=(unsigned char)ImMin(255,out[4*i+3]*2);
+    }
     return out;
 }
 static SDL_GPUTexture *arenaAddedArt(int index){
@@ -205,6 +219,22 @@ static void arenaClear(){
     for(auto &ic:arenaIcons){if(ic.tex)Ui_TextureFree(ic.tex);ic={};}
     for(auto &m:arenaModIcons){if(m.icon.tex)Ui_TextureFree(m.icon.tex);m={};}
     arenaNextMod=0;arenaLoaded=false;
+}
+// A mod's texts are in the console's single-byte letters unless they were saved as UTF-8.
+static void arenaText(char *s,size_t size){
+    bool wide=true;
+    for(auto p=(const unsigned char*)s;*p&&wide;){
+        int more=*p<0x80?0:(*p&0xE0)==0xC0?1:(*p&0xF0)==0xE0?2:(*p&0xF8)==0xF0?3:-1;
+        if(more<0)wide=false;
+        for(p++;more>0;more--,p++)if((*p&0xC0)!=0x80){wide=false;break;}
+    }
+    if(wide)return;
+    char out[256];size_t n=0;
+    for(auto p=(const unsigned char*)s;*p&&n+3<sizeof out&&n+3<size;p++){
+        if(*p<0x80)out[n++]=(char)*p;
+        else{out[n++]=(char)(0xC0|*p>>6);out[n++]=(char)(0x80|(*p&63));}
+    }
+    out[n]=0;memcpy(s,out,n+1);
 }
 static bool arenaFighter(int id){return id>=0&&id<250&&(id<161||id>164);}
 extern "C" void Port_ArenaRatings(int,int *,int *);

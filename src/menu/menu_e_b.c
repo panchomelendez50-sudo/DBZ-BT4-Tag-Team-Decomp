@@ -1188,6 +1188,8 @@ void TeamSel_Term(void) {
 /* Draws the two stage pictures (cross fade), sets up every clip of the seven movies and draws them and the windows. */
 #ifdef PORT
 static int ModernTeamFrame(void){
+    extern int Port_SkinCostumeName(int skin,int number,char *out,int max);
+    extern void Bt4Costume_NameOf(char *out,s32 max,const void *text,s32 chara,s32 color);
     static ArenaPairFrame frame;
     int show=!(gTeamSel->flags&TEAMSEL_STAGE), selecting=0;
     if(!show && gTeamSel->stage){
@@ -1235,7 +1237,7 @@ static int ModernTeamFrame(void){
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
         if(st==TEAMSEL_ST_GRID && c->id>=TS_RANDOM&&c->id<=TS_CUSTOM){f->tile=2+c->id-TS_RANDOM;continue;}
         int id=st==TEAMSEL_ST_DONE||st==TEAMSEL_ST_TEAM?m->chara:side->chara;
-        if(sZwRandom[i])continue;
+        if(sZwRandom[i]&&st!=TEAMSEL_ST_TEAM&&st!=TEAMSEL_ST_DONE){f->tile=4+sZwRandom[i];continue;}
         int code=st==TEAMSEL_ST_TEAM||st==TEAMSEL_ST_DONE?m->color:st==TEAMSEL_ST_COLOR&&sZwSel[i]>=0?PORT_SKIN_CODE(sZwSel[i],PORT_COSTUME(m->color)):PortZw_TeamCode(i);
         if(code>=8){
             /* A mod's fighter: the model, name and portrait of its own files. */
@@ -1251,12 +1253,14 @@ static int ModernTeamFrame(void){
             Port_ArenaArtPath(mod,f->art[35]);
             f->skin=skin;f->mod=mod;f->form=0;
             a[2]=id;a[8]=PORT_COSTUME(code);a[9]=Port_SkinCostumes(skin);a[10]=1;a[11]=1024;
+            if(!Port_SkinCostumeName(skin,a[8]+1,f->outfit,sizeof f->outfit))Bt4Costume_NameOf(f->outfit,sizeof f->outfit,NULL,0,a[8]);
             continue;
         }
         if((unsigned)id>=250||(id>=TS_RANDOM&&id<=TS_EMPTY))continue;
         a[2]=id;a[9]=ChrTbl_WrapCostume(id,NULL);
         if(st==TEAMSEL_ST_COLOR && m->color==-2 && Bt4_DamageSlot(id)==-2){a[8]=-2;++a[9];}
         if((st==TEAMSEL_ST_COLOR || st==TEAMSEL_ST_TEAM || st==TEAMSEL_ST_DONE) && m->color>=0 && m->color<8 && m->color<a[9])a[8]=m->color;
+        Bt4Costume_NameOf(f->outfit,sizeof f->outfit,gTeamSel->costumeText,id,a[8]);
         a[10]=(c->formCount>0&&c->formCount<=7)?c->formCount:1;
         for(j=0;j<a[10];j++){a[11+j]=c->formCount?c->form[j]:id;if(a[11+j]==id)f->form=j;}
     }

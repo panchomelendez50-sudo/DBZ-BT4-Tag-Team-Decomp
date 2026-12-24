@@ -449,7 +449,7 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
     u8 *chr = BtlChar_FindByObjId(objId);
     s32 v = view->index & 1, i;
     Vec4 target;
-    f32 f = 1.0f, len = 0.0f, got = 0.0f;
+    f32 f = 1.0f, len = 0.0f, raw;
 
     if (chr == NULL) {
         return;
@@ -462,6 +462,31 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
     target = *(Vec4 *)(chr + 0x450); /* (ChrCam.target, include/battle/btl_char_cam.h) */
     /* Presentation collision reads the stage BVH without changing simulation scratch globals. */
     f = SpecCamera_StageRay((const f32 *)&target,(const f32 *)&view->pos);
+    { /* (mi-version) the game sweeps a sphere, not a line: four more lines around it, for corners and thin edges */
+        f32 dx = view->pos.x - target.x, dy = view->pos.y - target.y, dz = view->pos.z - target.z;
+        f32 flat = __builtin_sqrtf(dx * dx + dz * dz), all = __builtin_sqrtf(dx * dx + dy * dy + dz * dz);
+
+        if (flat > 0.001f) {
+            f32 rx = dz / flat, rz = -dx / flat;
+            f32 ux = dy * rz / all, uy = (dz * rx - dx * rz) / all, uz = -dy * rx / all;
+            s32 c;
+
+            for (c = 0; c < 4; c++) {
+                f32 a = c == 0 ? 1.2f : c == 1 ? -1.2f : 0.0f, b = c == 2 ? 1.2f : c == 3 ? -1.2f : 0.0f, t;
+                f32 p0[3], p1[3];
+
+                p0[0] = target.x + rx * a + ux * b;
+                p0[1] = target.y + uy * b;
+                p0[2] = target.z + rz * a + uz * b;
+                p1[0] = p0[0] + dx;
+                p1[1] = p0[1] + dy;
+                p1[2] = p0[2] + dz;
+                t = SpecCamera_StageRay(p0, p1);
+                if (t < f) f = t;
+            }
+        }
+    }
+    raw = f;
     if (f < 1.0f) {
         for (i = 0; i < 3; i++) {
             f32 a = ((f32 *)&view->pos)[i] - ((f32 *)&target)[i];
@@ -469,6 +494,9 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
         }
         f = len > 0.0001f ? f - 4.0f / __builtin_sqrtf(len) : 0.0f;
         f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    }
+    if (sPortCollisionHeld[v] > raw) { /* (mi-version) behind the surface: never shown from inside, not even easing */
+        sPortCollisionHeld[v] = raw;
     }
     if (f < sPortCollisionHeld[v]) {
         sPortCollisionHeld[v] += (f - sPortCollisionHeld[v]) * 0.5f;

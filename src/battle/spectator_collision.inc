@@ -33,7 +33,6 @@ static s32 SpecCamera_Box(const ColBox *box,const f32 *from,const f32 *to,f32 en
 /* Camera-only readers may visit zones the native collision query never
    selects. Reject empty/unbound records and keep all mesh offsets inside the
    stage allocation, without changing native collision scratch variables. */
-extern HeapBlock *Heap_FindBlock(u32 data);
 static u32 sSpecBlobBase,sSpecBlobBytes;
 static s32 SpecCamera_Range(const void *ptr,u32 bytes) {
     u32 address=(u32)ptr;
@@ -70,9 +69,11 @@ static f32 SpecCamera_StageRay(const f32 *from,const f32 *to) {
     f32 fraction=1;u32 i;int j;
     if(!SPEC_CAMERA_STAGE || !SPEC_CAMERA_STAGE->zones || (Battle_GetWork()->flags&BATTLE_FLAG_LOADING))return 1;
     {
-        HeapBlock *allocation=Heap_FindBlock((u32)gColMeshBase);
-        if(!allocation || allocation->dataSize<=0)return 1;
-        sSpecBlobBase=(u32)gColMeshBase;sSpecBlobBytes=(u32)allocation->dataSize;
+        /* (mi-version) The collision block starts inside the stage file, never where the buffer does, and a
+           large added stage's buffer is not the heap's: looked up by its exact address nothing was ever hit. */
+        extern u32 Battle_StageBufferLeft(u32 address);
+        sSpecBlobBase=(u32)gColMeshBase;sSpecBlobBytes=Battle_StageBufferLeft(sSpecBlobBase);
+        if(!sSpecBlobBytes)return 1;
         if(SPEC_CAMERA_STAGE->count>sSpecBlobBytes/sizeof(SpecStageZone) ||
            !SpecCamera_Range(SPEC_CAMERA_STAGE->zones,SPEC_CAMERA_STAGE->count*sizeof(SpecStageZone)))return 1;
     }

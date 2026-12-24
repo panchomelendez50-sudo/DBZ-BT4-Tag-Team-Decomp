@@ -95,7 +95,7 @@ static void *sBt4ViewerMotion[CHRVIEW_SLOT_COUNT];
 static s32 sViewerBufferSize[CHRVIEW_SLOT_COUNT];
 extern unsigned Port_GameBigAlloc(int);
 int gArenaViewer,gArenaStale,gArenaPublished;
-extern void *Port_ArenaPose(int);
+extern void *Port_ArenaPose(int, int);
 int gArenaStage = -1;
 
 #endif
@@ -380,7 +380,7 @@ s32 ChrView_StepLoad(ChrViewJob *job) {
             /* BT4 ELF 0x26BF0C: pose file 0xF3C + character, installed before
              * playing animation 7. File_LoadSync allocates the complete file;
              * its third parameter is unused, not a destination capacity. */
-            sBt4ViewerMotion[index] = gArenaViewer ? Port_ArenaPose(job->chara) : File_LoadSync(0xF3C + job->chara, NULL, 0);
+            sBt4ViewerMotion[index] = gArenaViewer ? Port_ArenaPose(job->chara, job->costume) : File_LoadSync(0xF3C + job->chara, NULL, 0);
             if(gArenaViewer && !sBt4ViewerMotion[index]){
                 BtlObj_Destroy(job->slot->obj);
                 ChrView_FreeSlot(job->slot);

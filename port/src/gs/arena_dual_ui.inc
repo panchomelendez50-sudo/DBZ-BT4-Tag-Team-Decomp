@@ -252,7 +252,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         if(!songs && !m.ready)for(int j=0;j<2;j++){
             int id=pair.p[j].v[2];char fighter[96]={};
             if(!arenaFighter(id))continue;
-            if(pair.p[j].name[0])snprintf(fighter,sizeof fighter,"%.63s",pair.p[j].name);
+            if(pair.p[j].name[0]){snprintf(fighter,sizeof fighter,"%.63s",pair.p[j].name);arenaText(fighter,sizeof fighter);}
             else if(!Port_ProfileRosterName(id,fighter,sizeof fighter))continue;
             float x=j?1120:30;
             plate(p(x,262),p(x+290,312),12,j,false);
@@ -459,6 +459,11 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 dl->AddPolyline(hx,6,side?IM_COL32(238,90,92,255):IM_COL32(76,151,207,255),1.5f*step,ImDrawFlags_Closed);
             };
             if(id==256){arenaBadge(dl,corner(sz*.14f),corner(sz*.86f));return;}
+            if(id==258){ // the mods' random: their badge behind the question mark
+                arenaBadge(dl,corner(sz*.14f),corner(sz*.86f));
+                label(x+sz*.5f,y+sz*.5f-15*sz/52.f,30*sz/52.f,paper,"?",1,36,selected);return;
+            }
+            if(id==257){label(x+sz*.5f,y+sz*.5f-15*sz/52.f,30*sz/52.f,paper,"?",1,36,selected);return;}
             int pixels=ImClamp((int)roundf((sz-6)*u),24,256);
             if(id>=1024 && f.art[index][0]){
                 const char *path=f.art[index];
@@ -516,9 +521,17 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             if(h.tex)Ui_TextureFree(h.tex);
             h={};h.key=a[2]+1;snprintf(h.path,sizeof h.path,"%s",art);
             auto px=(unsigned char*)malloc(256*512*4);
-            if(px && (*art?Port_PortraitRGBA(art,px):Port_ProfileRosterPortrait(a[2],px)))
+            if(px && Port_RosterPortraitHD(a[2],*art?art:nullptr,px,&h.pack))
                 h.tex=Ui_Texture(px,256,512);
             else free(px);
+        }
+        if(h.tex&&h.pack>=0){ // the same one in HD, read in the background
+            TexPackImage img;
+            const int got=TexPack_Get(h.pack,&img);
+            if(got)h.pack=-1;
+            if(got>0)if(auto px=arenaUnpack(img,true)){
+                if(auto hd=Ui_Texture(px,img.w,img.h)){Ui_TextureFree(h.tex);h.tex=hd;}
+            }
         }
         // Side illustration, outside the two live models' silhouette.
         float edge=side?1440:0,d=side?-1:1;
@@ -540,10 +553,12 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         arenaTeleport(dl,p,a[55],single?720:(side?905:535),280,114,0,side?720:325,side?1115:720,u);
         const char *player=side?tr("J2","P2","J2"):tr("J1","P1","J1");
         if(f.skin>=0){
-            snprintf(name,sizeof name,"%s",f.name);
-            snprintf(title,sizeof title,"%s",f.title);
-        }else if(f.tile)snprintf(name,sizeof name,"%s",f.tile==2?tr("Aleatorio","Random","Aleatório"):f.tile==3?tr("Bloqueado","Locked","Bloqueado"):f.tile==4?tr("Contraseña","Password","Senha"):"Z Warriors");
-        else if(!arenaFighter(a[2]))snprintf(name,sizeof name,"—");
+            snprintf(name,sizeof name,"%s",f.name);arenaText(name,sizeof name);
+            snprintf(title,sizeof title,"%s",f.title);arenaText(title,sizeof title);
+        }else if(f.tile){
+            snprintf(name,sizeof name,"%s",f.tile==2?tr("Aleatorio","Random","Aleatório"):f.tile==3?tr("Bloqueado","Locked","Bloqueado"):f.tile==4?tr("Contraseña","Password","Senha"):f.tile>=5?tr("Aleatorio","Random","Aleatório"):"Z Warriors");
+            if(f.tile>=5)snprintf(title,sizeof title,"%s",f.tile==5?tr("Todos los personajes","Every character","Todos os personagens"):tr("Solo personajes mod","Mod characters only","Só personagens mod"));
+        }else if(!arenaFighter(a[2]))snprintf(name,sizeof name,"—");
         else{
             if(!Port_ProfileRosterName(a[2],name,sizeof name)||!*name)snprintf(name,sizeof name,"#%d",a[2]);
             if(char *part=strstr(name,", ")){*part=0;snprintf(title,sizeof title,"%s",part+2);}
@@ -670,19 +685,18 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         if(!lineup){
         panel(cx-74,466,148,294);
-        label(cx,475,21,paper,tr("FORMAS","FORMS","FORMAS"),1,140,active==1);
         int forms=ImClamp(a[10],0,7);
         for(int j=0;j<forms;j++){
             int row=j/4,cols=ImMin(4,forms-4*row),sz=forms<=2?54:forms<=3?38:28;
             float pitch=forms<=2?68:forms<=3?46:35;
-            const float x=cx+(j%4-cols*.5f)*pitch+(pitch-sz)*.5f,y=509+35*row+(forms==3?7:0);
+            const float x=cx+(j%4-cols*.5f)*pitch+(pitch-sz)*.5f,y=(forms>4?475:forms<=2?478:forms==3?486:491)+35*row;
             const int first=dl->VtxBuffer.Size;
             chip(35+j,a[11+j],x,y,j==f.form,sz);
             if(forms>1&&j==f.form)pulse(first,x+sz*.5f,y+sz*.5f,sz,beat(side*8+1,j,active==1?ON:active>1?OK:OFF));
         }
-        if(!forms)label(cx,520,31,paper,"—",1);
+        if(!forms)label(cx,489,31,paper,"—",1);
         for(int k=0;k<2;k++){
-            int y=584+70*k;
+            int y=552+64*k;
             const bool turn=active==k+2||(f.merged&&active==3);
             const bool focus=turn||active>k+2; // a confirmed plate stays lit
             const Pulse q=beat(side*8+2+k,k?a[8]:a[7],turn?ON:focus?OK:OFF);
@@ -705,6 +719,15 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     else arrow(pt(cx+m*49,y+42+m*sway),0,(float)m,alpha);
                 }
             }
+        }
+        if(!f.tile&&f.outfit[0]&&arenaFighter(a[2])){ // the costume's own name, on two lines when it is long
+            snprintf(buf,sizeof buf,"%s",f.outfit);arenaText(buf,sizeof buf);
+            char *cut=nullptr;
+            if(font->CalcTextSizeA(17*u,FLT_MAX,0,buf).x/u>132)for(char *c=buf;*c;c++)
+                if(*c==' '&&(!cut||fabsf((c-buf)-strlen(buf)*.5f)<fabsf((cut-buf)-strlen(buf)*.5f)))cut=c;
+            if(cut)*cut=0;
+            label(cx,cut?680:689,17,paper,buf,1,136,active==3);
+            if(cut)label(cx,697,17,paper,cut+1,1,136,active==3);
         }
         if(active==3){
             label(cx,717,16,paper,tr("Ropas dañadas","Damaged clothes","Roupas danificadas"),1,130,f.damaged);

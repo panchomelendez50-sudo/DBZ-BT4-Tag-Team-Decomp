@@ -254,7 +254,7 @@ int Port_ModsCamera(int side, int objId, int pos, int rot, int paused) {
         wra((uint32_t)pos, sCam.pos, 3);
         wra((uint32_t)rot, sCam.rot, 3);
         sZoom[side] = (int)(sCam.zoom * 1000.0f + 0.5f);
-        sCollide[side] = sCam.collide;
+        sCollide[side] = sCam.collide && !sCam.cut; /* (a cut is the game's own, already kept out of the stage) */
     }
     return sCamOut && !sCam.cut;
 }
