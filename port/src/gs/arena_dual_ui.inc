@@ -295,8 +295,10 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             auto id=ImTextureRef((ImTextureID)(intptr_t)h.tex);
             float bottom=462.f;
             float uvBottom=.58f*uy/u; if(uvBottom>1.f){bottom=8+454/uvBottom;uvBottom=1.f;}
+            // The right side's frame is mirrored, its picture is not: the way round of the artwork.
+            float inner=side?0.f:1.f,outer=side?1.f:0.f,cut=side?.21f:.79f;
             dl->AddImageQuad(id,q(0,8),q(396,8),q(310,bottom),q(0,bottom),
-                {0,0},{1,0},{.79f,uvBottom},{0,uvBottom},IM_COL32(255,255,255,214));
+                {outer,0},{inner,0},{cut,uvBottom},{outer,uvBottom},IM_COL32(255,255,255,214));
         }
         dl->AddLine(q(397,4),q(310,462),color,ImMax(2.f,3.f*u));
     
