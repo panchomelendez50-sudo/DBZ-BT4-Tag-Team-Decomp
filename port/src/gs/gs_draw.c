@@ -2649,6 +2649,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 
 /* Vertex program 4 as a shader: one strip of stage geometry (see shaders/vu4.vert). Vertices: position, colour
    (0..255 floats), texture coordinates, 48 bytes; the screen matrix is VU memory 0..3. */
+static struct { uint32_t draws; unsigned frame; } sVu4Same; /* the last call was added to the last draw call */
 void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *consts) {
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
@@ -2658,6 +2659,7 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     float us, vs;
     uint32_t i, k;
 
+    sVu4Same.draws = 0;
     gPerfVuGroup = PERF_VU_STAGE;
     PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
@@ -2690,12 +2692,44 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     last = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
     if (last != NULL && same_state(last, &d) && memcmp(&gsVuUni[last->uniform], &u, sizeof(u)) == 0) {
         last->count += d.count;
+        sVu4Same.draws = gsDrawCount;
+        sVu4Same.frame = gGsFrame;
         return;
     }
     d.uniform = (int)gsVuUniCount;
     gsVuUni[gsVuUniCount++] = u;
     d.object=sPresentationObject;
     gsDraws[gsDrawCount++] = d;
+}
+
+/* The next strip of the same, when nothing has reached the GS since (hle_program4): into the same draw call. Only
+   after a strip that was itself added to it the long way. 0: not taken, the long way then. */
+int GsGpu_DrawVu4Again(int ctx, const float *vertices, uint32_t count, const float *consts) {
+    GsDraw *last;
+    uint32_t i, *o, v = gsVuVertCount;
+
+    if (GS_NO_PICTURE || sVu4Same.draws == 0 || sVu4Same.draws != gsDrawCount || sVu4Same.frame != gGsFrame ||
+        gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX) {
+        return 0;
+    }
+    last = &gsDraws[gsDrawCount - 1];
+    if (memcmp(gsVuUni[last->uniform].screen, consts, 64) != 0) {
+        return 0;
+    }
+    gPerfVuGroup = PERF_VU_STAGE;
+    PERF_VIEW(ctx);
+    o = &gsVuIdx[gsVuIdxCount];
+    for (i = 0; i + 2 < count; i++, o += 3) {
+        o[0] = v + i;
+        o[1] = v + i + 1;
+        o[2] = v + i + 2;
+    }
+    gsVuIdxCount += (count - 2) * 3;
+    last->count += (count - 2) * 3;
+    memcpy(&gsVuVerts[v * 12], vertices, count * 48);
+    gsVuVertCount += count;
+    gsTargets[last->target].draws++;
+    return 1;
 }
 
 /* Vertex program 0 as a shader: one strip of the fighters' models (see shaders/vu0.vert and gs_vu1.c). The strip

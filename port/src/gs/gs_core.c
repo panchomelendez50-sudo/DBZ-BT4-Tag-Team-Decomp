@@ -882,7 +882,16 @@ static void prim_update(void) {
     gs.prim = (gs.prmodecont & 1) ? gs.primRaw : (gs.primRaw & (7 | PORT_PRIM_METADATA)) | (gs.prmode & 0x7F8);
 }
 
+/* Goes up with everything that reaches the GS (a register, GIF data): the same number, the same GS state. For the
+   stage's batches (hle_program4 in gs_vu1.c). */
+uint32_t gGsTouch;
+void Gs_SameHead(void) { /* (such a batch's two register writes, left out: they still count) */
+    sStat[3]++;
+    sStat[4] += 2;
+}
+
 static void reg_write(uint32_t addr, uint64_t d) {
+    gGsTouch++;
     sStat[4]++;
     if (sDumpFrame == (int)sFrame && (addr == 0x4C || addr == 0x4D || addr == 0x18 || addr == 0x19 || addr == 0x40 || addr == 0x41 ||
                                        addr == 0x4E || addr == 0x4F || addr == 0x1A || addr == 0x1B)) {
@@ -938,6 +947,7 @@ void Gs_Gif(const uint8_t *p, uint32_t qwc) {
     static uint32_t loops, reg;     /* loops left, register index within the loop */
     const uint64_t *q = (const uint64_t *)p;
 
+    gGsTouch++;
     while (qwc != 0) {
         uint32_t flg, nreg;
 
@@ -1086,11 +1096,14 @@ static void vif(const uint32_t *w, uint32_t count) {
         case 0x05: GsVu1_SetMode(imm); break;
         case 0x14: case 0x15: case 0x17: { /* (BT3_DRAW_LOG: the time in vertex programs, their draws in it) */
             extern uint64_t gDrawVuNs;
-            uint64_t t0 = now_ns();
+            int timed = gPerfOn || getenv("BT3_DRAW_LOG") != NULL; /* (the clock, 40,000 times a tick on some stages) */
+            uint64_t t0 = timed ? now_ns() : 0;
             gPerfVuGroup = PERF_VU_NONE;
             GsVu1_Call(cmd == 0x17 ? -1 : (int)imm);
-            t0 = now_ns() - t0;
-            gDrawVuNs += t0;
+            if (timed) {
+                t0 = now_ns() - t0;
+                gDrawVuNs += t0;
+            }
             if (gPerfOn) { /* BT4_PERF_LOG */
                 gPerfVuNs[gPerfVuGroup] += t0;
                 gPerfVuCalls[gPerfVuGroup]++;

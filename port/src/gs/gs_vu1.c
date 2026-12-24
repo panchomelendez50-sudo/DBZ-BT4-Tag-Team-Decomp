@@ -563,6 +563,15 @@ static int hle_program1(void) {
 static int sP4Batches; /* MSCNTs since the last MSCALF */
 
 static int hle_program4(void) {
+    /* Some stages come as thousands of tiny batches (the Otherworld Tournament: 17,000 a tick in split screen, three
+       triangles each), nearly all with the texture, the tag and the matrix of the batch before, and all end in the
+       same draw call. Such a batch is added to that draw at once: nothing has reached the GS since (gGsTouch), so
+       its state, its texture and the draw call's are what working them out again would give.
+       BT4_STAGE_FAST=0: every batch in full. */
+    extern uint32_t gGsTouch;
+    extern void Gs_SameHead(void);
+    static struct { uint32_t touch; int valid; uint64_t tag; uint8_t head[32]; } same;
+    static int fast = -1;
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
 
@@ -571,9 +580,23 @@ static int hle_program4(void) {
     if (count < 3 || top + 3 + count * 3 > 1024) {
         return 0;
     }
+    if (fast < 0) {
+        fast = getenv("BT4_STAGE_FAST") == NULL || atoi(getenv("BT4_STAGE_FAST")) != 0;
+    }
+    if (same.valid && same.touch == gGsTouch && ((same.tag ^ tag[0]) & ~0x7FFFull) == 0 &&
+        memcmp(same.head, &vu.mem[top * 16], 32) == 0 &&
+        GsGpu_DrawVu4Again((int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 3) * 16], count, (const float *)vu.mem)) {
+        Gs_SameHead();
+        sStatKicks++;
+        return 1;
+    }
     Gs_Gif(&vu.mem[top * 16], 2);
     Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF);
     GsGpu_DrawVu4((int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 3) * 16], count, (const float *)vu.mem);
+    same.valid = fast;
+    same.touch = gGsTouch;
+    same.tag = tag[0];
+    memcpy(same.head, &vu.mem[top * 16], 32);
     sStatKicks++;
     return 1;
 }
