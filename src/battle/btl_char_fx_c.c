@@ -966,6 +966,7 @@ void BtlClashPartner_Throw(FxChr *chr, s32 motion) {
    stands with the fighter from the start of the charge (its motion 0, looped) and fires with it (its motion 1, once).
    BtlClashPartner_Step and _End serve it too. */
 void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
+    extern s32 BtlSuper_GetType(FxChr *chr, s32 slot);
     extern int Port_SkinChargePartnerFile(int code, int n);
     s32 res;
     u8 *head;
@@ -984,7 +985,8 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
             BtlClashPartner_End(chr);
         }
     }
-    if (motion == 1 && clashPartnerOn(chr)) {
+    /* a chargeable technique (type 2) is seen from the same distance while it is held as when it is fired */
+    if ((motion == 1 || (motion == 0 && BtlSuper_GetType(chr, cls) == 2)) && clashPartnerOn(chr)) {
         extern int Port_SkinChargeFireSize(int code, int n);
 
         sFireSize[chr->player] = Port_SkinChargeFireSize(BtlMember_GetActive(chr)[1], cls - 2);
