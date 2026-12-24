@@ -1220,7 +1220,7 @@ static int ModernTeamFrame(void){
         if(idx>=total)continue;
         TsCell *c=&gTeamSel->cells[i][idx];
         int ids[TS_CELL_MAX];
-        for(int j=0;j<total;j++)ids[j]=gTeamSel->cells[i][j].id;
+        for(j=0;j<total;j++)ids[j]=gTeamSel->cells[i][j].id;
         ArenaVisibleCells(a,ids,total,idx);
         a[0]=1;a[1]=i;a[3]=st==TEAMSEL_ST_DONE?7:st;a[7]=m->plate;
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
@@ -1231,7 +1231,7 @@ static int ModernTeamFrame(void){
         if(st==TEAMSEL_ST_COLOR && m->color==-2 && Bt4_DamageSlot(id)==-2){a[8]=-2;++a[9];}
         if((st==TEAMSEL_ST_COLOR || st==TEAMSEL_ST_TEAM || st==TEAMSEL_ST_DONE) && m->color>=0 && m->color<8 && m->color<a[9])a[8]=m->color;
         a[10]=(c->formCount>0&&c->formCount<=7)?c->formCount:1;
-        for(int j=0;j<a[10];j++){a[11+j]=c->formCount?c->form[j]:id;if(a[11+j]==id)f->form=j;}
+        for(j=0;j<a[10];j++){a[11+j]=c->formCount?c->form[j]:id;if(a[11+j]==id)f->form=j;}
     }
     return ModernTeamTick(&frame,show&&selecting,gTeamSel->faceState!=TEAMSEL_LOAD_READ && gTeamSel->stageState==TEAMSEL_LOAD_IDLE);
 }
