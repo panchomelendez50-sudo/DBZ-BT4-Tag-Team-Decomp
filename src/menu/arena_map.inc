@@ -56,7 +56,7 @@ int ModernStageTick(int id,int row,int col,int music,int cursor,int playing,
     arenaShow=1;
     extern s32 ColorFade_IsFadingOut(void);
     if(ColorFade_IsFadingOut() && mapExit<20)++mapExit;
-    m->exitTick=mapExit;
+    m->exitTick=mapExit;m->confirmed=confirmed;
     if(id!=mapWanted){mapWanted=id;mapAge=0;mapOrbit=0;}
     if(mapAge<120)++mapAge;
     ok=(unsigned)id<99 && (id<CHARSEL_STAGE_RANDOM || id>=39);

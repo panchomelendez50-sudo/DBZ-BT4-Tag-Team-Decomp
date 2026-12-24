@@ -109,18 +109,51 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         dl->PopClipRect();
     };
-    /* What the cursor is on beats, as in the game's own menus: a hop as the cursor arrives, then a slow pulse. Drawn at
-       its size and then swollen about its centre (every vertex since `first`), so its letters go along. */
-    static struct {int key,frame;double at;} beats[20];
-    auto beat=[&](int slot,int key){
+    /* The animations of the game's own menu movies, frame for frame at 60 a second (section 14, 23, 31 and 36 of the
+       select screen's archive). fl_on_start: 4 frames. fl_on_loop: 24 frames one way and 25 back. fl_ok: the short dip
+       of what was just confirmed, which then stays lit and still. */
+    enum {OFF,ON,OK};
+    struct Pulse {
+        float f;     // frames since it began
+        float chip;  // size of a portrait or a map: 1 to 1.2, 1.2 to 1.1 and back; confirmed 1.2, 1.1, 1.2
+        float ring;  // the cursor over it when confirmed: 1.2, 1, 1.2
+        float tri;   // 0 to 1 and back, what the loop swings on
+        float lift;  // 1 = raised; a plate's letters go down 3 dots and up again when confirmed
+    };
+    static struct {int key,state,frame;double at;} beats[20];
+    auto beat=[&](int slot,int key,int state){
         auto &b=beats[slot];
         const int frame=ImGui::GetFrameCount();
         const double now=ImGui::GetTime();
-        if(b.key!=key||frame-b.frame>1||frame<b.frame){b.key=key;b.at=now;}
+        const bool stale=frame-b.frame>1||frame<b.frame;
+        if(stale||b.state!=state||(state==ON&&b.key!=key)){
+            // Confirmed before this screen came up: it is already at rest.
+            b.at=state==OK&&(stale||b.state!=ON)?now-1.:now;
+            b.key=key;b.state=state;
+        }
         b.frame=frame;
-        const float t=(float)(now-b.at);
-        return 1.f+.035f*(1.f-cosf(t*7.f))+.17f*expf(-t*11.f)*cosf(t*20.f);
+        Pulse q={(float)((now-b.at)*60.),1,1,0,0};
+        if(state==ON){
+            q.lift=ImMin(1.f,q.f/4.f);
+            const float w=fmodf(ImMax(0.f,q.f-4.f),49.f);
+            q.tri=w<24.f?w/24.f:(49.f-w)/25.f;
+            q.chip=q.ring=1.f+.2f*q.lift-.1f*q.tri;
+        }else if(state==OK){
+            const float d=q.f<10.f?fabsf(5.f-q.f)/5.f:1.f;
+            q.chip=1.1f+.1f*d;q.ring=1.f+.2f*d;
+            q.lift=q.f<8.f?fabsf(4.f-q.f)/4.f:1.f;
+        }
+        return q;
     };
+    auto slide=[&](int first,float x,float y){
+        for(int i=first;i<dl->VtxBuffer.Size;i++){auto &v=dl->VtxBuffer[i].pos;v.x+=x;v.y+=y;}
+    };
+    // A plate's letters: they stretch upwards and downwards only, up to a quarter more.
+    auto letters=[&](int first,float cy,const Pulse &q){
+        for(int i=first;i<dl->VtxBuffer.Size;i++){auto &v=dl->VtxBuffer[i].pos;v.y=cy+(v.y-cy)*(1.f+.25f*q.tri);}
+        slide(first,3*(1-q.lift)*u,3*(1-q.lift)*u);
+    };
+    const float bob=6.f*sinf(3.1415927f*(float)fmod(ImGui::GetTime()*60.,40.)/40.f);
     auto swell=[&](int first,ImVec2 c,float k){
         for(int i=first;i<dl->VtxBuffer.Size;i++){
             auto &v=dl->VtxBuffer[i].pos;
@@ -128,16 +161,17 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
     };
     // A small arrow of the same shape, pointing along (dx,dy).
-    auto arrow=[&](ImVec2 c,float dx,float dy){
+    auto arrow=[&](ImVec2 c,float dx,float dy,int alpha){
         auto arm=[&](float w,float low,float tip,float in,float k,ImU32 col){
             const float s=.4f*u;
             auto at=[&](float across,float along){return ImVec2(c.x+(dx*along-dy*across)*s,c.y+(dy*along+dx*across)*s);};
             for(int m=-1;m<=1;m+=2)dl->AddQuadFilled(at(m*w,-low),at(0,tip),at(0,k),at(m*in,-low),col);
         };
-        arm(31,17,21,9,-7,IM_COL32(18,10,8,255));
-        arm(23,11,12,13,0,IM_COL32(255,242,110,255));
+        arm(31,17,21,9,-7,IM_COL32(18,10,8,alpha));
+        arm(23,11,12,13,0,IM_COL32(255,242,110,alpha));
     };
     auto chevron=[&](ImVec2 c,float d){
+        c.y-=d*bob*u;
         auto arm=[&](float w,float low,float tip,float in,float k,ImU32 col){
             dl->AddQuadFilled({c.x-w*u,c.y+low*d*u},{c.x,c.y-tip*d*u},{c.x,c.y-k*d*u},{c.x-in*u,c.y+low*d*u},col);
             dl->AddQuadFilled({c.x+w*u,c.y+low*d*u},{c.x,c.y-tip*d*u},{c.x,c.y-k*d*u},{c.x+in*u,c.y+low*d*u},col);
@@ -229,7 +263,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             const float x=112+j*200;
             int first=dl->VtxBuffer.Size;
             oval(m.grid[j],p(x,top+53),76*u,43*u,hot);
-            if(hot)swell(first,p(x,top+53),beat(16,m.row*6+j));
+            if(hot)swell(first,p(x,top+53),beat(16,m.row*6+j,m.confirmed?OK:ON).chip);
             char title[100];snprintf(title,sizeof title,"%s",stage(m.grid[j]));
             char *part=strstr(title," (");
             if(part){*part=0;part+=2;char *end=strchr(part,')');if(end)*end=0;}
@@ -244,6 +278,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         // Music, at the end of the row: the round note and the song's name on the reel's bronze bar.
         {
             const bool hot=m.focus!=0;
+            const Pulse q=beat(17,1,m.focus==1?ON:m.focus==2?OK:OFF);
             const float y0=low+7,y1=low+41;
             const auto a=p(800,y0),b=p(1290,y1),c=p(1322,top+76);
             dl->AddRectFilled({c.x-13*u,c.y},{c.x+13*u,b.y},IM_COL32(27,18,16,255));
@@ -264,20 +299,30 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 float h=6+((j*17)%15)*(m.preview?.72f+.28f*sinf(.23f*m.clock+j):.7f);
                 dl->AddRectFilled({a.x+(14+6*j)*u,b.y-(7+h)*u},{a.x+(18+6*j)*u,b.y-7*u},IM_COL32(27,18,16,255));
             }
+            first=dl->VtxBuffer.Size;
             text(858,y0+5,424,24,track(m.tracks[2]),hot);
+            if(hot)letters(first,(a.y+b.y)*.5f,q);
             const float r=41*u;
             const int note0=dl->VtxBuffer.Size;
             dl->AddCircleFilled(c,r+3*u,IM_COL32(27,18,16,255),48);
-            dl->AddCircleFilled(c,r,hot?cursor:IM_COL32(217,181,146,255),48);
+            dl->AddCircleFilled(c,r,hot?IM_COL32(255-63*q.tri,242-60*q.tri,0,255):IM_COL32(217,181,146,255),48);
             first=dl->VtxBuffer.Size;
             dl->AddCircleFilled(c,r-5*u,IM_COL32_WHITE,48);
             shade(first,c.y-r,c.y+r,IM_COL32(236,240,236,255),IM_COL32(120,126,124,255));
             // A quaver.
             const ImU32 black=IM_COL32(20,16,18,255);
+            first=dl->VtxBuffer.Size;
             dl->AddEllipseFilled({c.x-7*u,c.y+15*u},{11*u,8*u},black,-.35f,24);
             dl->AddRectFilled({c.x-.5f*u,c.y-23*u},{c.x+4*u,c.y+14*u},black);
             dl->AddQuadFilled({c.x+4*u,c.y-23*u},{c.x+18*u,c.y-6*u},{c.x+13*u,c.y+7*u},{c.x+4*u,c.y-10*u},black);
-            if(m.focus==1)swell(note0,c,beat(17,1));
+            if(m.focus==1){ // the note rocks, 15 degrees to each side
+                const float turn=.2618f*q.lift*(1-2*q.tri),cs=cosf(turn),sn=sinf(turn);
+                for(int k=first;k<dl->VtxBuffer.Size;k++){
+                    auto &v=dl->VtxBuffer[k].pos;const float dx=v.x-c.x,dy=v.y-c.y;
+                    v={c.x+dx*cs+dy*sn,c.y-dx*sn+dy*cs};
+                }
+            }
+            if(hot)slide(note0,3*(1-q.lift)*u,3*(1-q.lift)*u);
         }
         if(songs){
             const float x0=722+25*pop;
@@ -285,13 +330,10 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             for(int k=0;k<5;k++){
                 bool hot=k==2;
                 float y=126+66.5f*k+12*m.dir*ease(m.moveAge,6);
-                const int first=dl->VtxBuffer.Size;
                 plate(p(x0+(hot?14:32),y),p(x0+(hot?662:644),y+60),13,hot?1:0,hot);
                 snprintf(note,sizeof note,"%03d",(m.cursor+m.count*2+k-2)%ImMax(1,m.count)+1);
                 text(x0+52,y+19,60,22,note,hot);
                 text(x0+118,y+(hot?14:16),hot?524:508,hot?31:27,track(m.tracks[k]));
-                // (a long plate: a third of the beat is as much movement)
-                if(hot)swell(first,p(x0+338,y+30),1.f+(beat(18,m.cursor)-1.f)*.33f);
             }
             chevron(p(x0+338,105),1);chevron(p(x0+338,477),-1);
         }
@@ -374,6 +416,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             v[0]={c.x-r,c.y};v[1]={c.x-.55f*r,c.y-h};v[2]={c.x+.55f*r,c.y-h};v[3]={c.x+r,c.y};v[4]={c.x+.55f*r,c.y+h};v[5]={c.x-.55f*r,c.y+h};
         };
         char buf[128],name[128]={},title[128]={};
+        ImU32 rimColor=cursor;
         auto chip=[&](int index,int id,float x,float y,bool selected,int sz=42){
             if(id==164||id==162||id<0)return;
             auto mid=pt(x+sz*.5f,y+sz*.5f);
@@ -381,7 +424,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             auto corner=[&](float inset){float d=(inset-sz*.5f)*u;return ImVec2(mid.x+d,mid.y+d);};
             ImVec2 hx[6];
             hexagon(mid,wide+2*step,tall+1.5f*step,hx);dl->AddConvexPolyFilled(hx,6,selected?IM_COL32(122,90,0,255):IM_COL32(12,52,68,255));
-            hexagon(mid,wide+step,tall,hx);dl->AddConvexPolyFilled(hx,6,selected?cursor:IM_COL32(232,251,255,255));
+            hexagon(mid,wide+step,tall,hx);dl->AddConvexPolyFilled(hx,6,selected?rimColor:IM_COL32(232,251,255,255));
             hexagon(mid,wide-rim,tall-rim-step,hx);dl->AddConvexPolyFilled(hx,6,side?IM_COL32(238,90,92,255):IM_COL32(76,151,207,255));
             hexagon(mid,wide-4*step,tall-5*step,hx);dl->AddConvexPolyFilled(hx,6,IM_COL32(143,214,228,255));
             // The portrait fills the hexagon: two trapezoids, each point with the picture's own place there.
@@ -434,6 +477,14 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             else snprintf(buf,sizeof buf,"%s",id==161?"?":id==163?"KEY":id==162?"X":"-");
             label(x+sz*.5f,y+sz*.5f-9,16,paper,buf,1,36,selected);
         };
+        // A portrait under the cursor, or already confirmed: then the cursor shrinks over it and comes back.
+        auto pulse=[&](int first,float x,float y,int sz,const Pulse &q){
+            swell(first,pt(x,y),q.chip);
+            if(q.ring==q.chip||q.f>=10.f)return;
+            ImVec2 hx[6];
+            hexagon(pt(x,y),sz*.57f*q.ring*u,sz*.5f*q.ring*u,hx);
+            dl->AddPolyline(hx,6,cursor,3.5f*u,ImDrawFlags_Closed);
+        };
         int idx=ImClamp(a[4],0,34);
         const char *art=f.skin>=0 ? f.art[35+ImClamp(f.form,0,6)]:"";
         if(f.skin>=0&&!*art)art=f.art[idx];
@@ -482,7 +533,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         int active=(a[3]==1||a[3]==65)?1:a[3]==2?2:a[3]==5?3:a[3]==7?4:0;
         float base=side?96:0;
-        bool lineup=f.team && a[3]==6;
+        bool lineup=f.team && (a[3]==6||(a[3]==7&&f.cursor==5));
         if(f.team){
             bevel(pt(base-4,303),pt(base+397,366),10*u,deep);
             for(int k=0;k<5;k++){
@@ -490,6 +541,13 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x,312,false,46);
                 else label(x+23,325,19,paper,k==f.cursor?"+":"–",1,330,k==f.cursor);
                 if(k==f.cursor)fill(x,361,46,3,cursor);
+            }
+            // The place just chosen: its cursor opens up and goes out.
+            const Pulse q=beat(side*8+6,f.cursor,lineup?ON:OK);
+            if(!lineup && q.f<10.f && f.cursor>=0 && f.cursor<5){
+                ImVec2 hx[6];const float k=1.f+.05f*q.f;
+                hexagon(pt(base+32+f.cursor*53,335),27*k*u,24*k*u,hx);
+                dl->AddPolyline(hx,6,IM_COL32(255,242,0,(int)(255*(1-q.f*.1f))),4*u,ImDrawFlags_Closed);
             }
             snprintf(buf,sizeof buf,"%d/5   %d DP",f.count,f.cost);
             label(base+330,324,19,paper,buf,1,112);
@@ -518,23 +576,32 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 float x=gx+21+93*k;
                 bool hot=k==f.cursor;
                 const int first=dl->VtxBuffer.Size;
+                // The place under the cursor rises and its cursor goes from yellow to orange and back.
+                const Pulse q=hot?beat(side*8+4,k,ON):Pulse{0,1,1,0,0};
+                rimColor=hot?IM_COL32(255,242-77*q.tri,26*q.tri,255):cursor;
                 if(f.ids[k]<0){
                     ImVec2 hx[6];
-                    hexagon(pt(x+42,569),45*u,40*u,hx);dl->AddConvexPolyFilled(hx,6,hot?cursor:IM_COL32(232,251,255,255));
+                    hexagon(pt(x+42,569),45*u,40*u,hx);dl->AddConvexPolyFilled(hx,6,hot?rimColor:IM_COL32(232,251,255,255));
                     hexagon(pt(x+42,569),42*u,37*u,hx);dl->AddConvexPolyFilled(hx,6,IM_COL32(20,110,122,255));
                 }
                 if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x+3,530,hot,78);
                 else label(x+42,548,35,paper,k==f.count?"+":"–",1,330,hot);
-                if(hot)swell(first,pt(x+42,569),beat(side*8+4,k));
+                if(hot)slide(first,-4*q.lift*u,-4*q.lift*u);
+                rimColor=cursor;
                 snprintf(buf,sizeof buf,"%d",k+1);
                 label(x+42,616,18,paper,buf,1,330,hot);
             }
             bool done=f.cursor==5;
             const int first=dl->VtxBuffer.Size;
-            tag(gx+48,656,404,50,12,done);
+            const Pulse q=beat(side*8+5,1,!done?OFF:active==4?OK:ON);
+            tag(gx+48,656,404,50,12,done&&(active!=4||q.f<7.f));
+            const int word=dl->VtxBuffer.Size;
             label(gx+250,667,25,paper,tr("Finalizar equipo","Finish team","Fechar equipe"),1);
-            if(done)swell(first,pt(gx+250,681),1.f+(beat(side*8+5,1)-1.f)*.5f);
-            label(gx+250,719,20,paper,done?tr("Confirmar equipo","Confirm team","Confirmar equipe"):
+            // Confirmed, the whole button sinks and stays down.
+            const float down=active==4?ImMin(1.f,q.f/7.f):1.f-q.lift;
+            if(done)for(int k=word;k<dl->VtxBuffer.Size;k++){auto &v=dl->VtxBuffer[k].pos;const float cy=pt(0,681).y;v.y=cy+(v.y-cy)*(1.f+.25f*q.tri);}
+            if(done)slide(first,3*down*u,3*down*u);
+            label(gx+250,719,20,paper,active==4?tr("LISTO","READY","PRONTO"):done?tr("Confirmar equipo","Confirm team","Confirmar equipe"):
                 f.cursor==f.count?tr("Añadir personaje","Add fighter","Adicionar personagem"):
                 tr("Cambiar personaje","Replace fighter","Trocar personagem"),1);
         }else if(n<=7){
@@ -546,7 +613,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 const int first=dl->VtxBuffer.Size;
                 const float x=gx+250+(i-n*.5f)*pitch+pitch*.5f;
                 chip(i,a[18+i],x-size*.5f,612-size*.5f,k==n,size);
-                if(k==n&&!active)swell(first,pt(x,612),beat(side*8,a[5]*7+i));
+                if(k==n)pulse(first,x,612,size,beat(side*8,a[5]*7+i,active?OK:ON));
             }
         }else{
             for(int k=0;k<=n;k++){
@@ -557,8 +624,8 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 float x=gx+18+col*66+(7-used)*33+(side?1:-1)*(row-2)*4;
                 float y=476+56*row+28*(5-(n+6)/7);
                 const int first=dl->VtxBuffer.Size;
-                chip(i,a[18+i],x,y,k==n&&!active,52);
-                if(k==n&&!active)swell(first,pt(x+26,y+26),beat(side*8,a[5]*7+i));
+                chip(i,a[18+i],x,y,k==n,52);
+                if(k==n)pulse(first,x+26,y+26,52,beat(side*8,a[5]*7+i,active?OK:ON));
             }
             if(a[6]>5){
                 float h=270.f*5/a[6];
@@ -590,13 +657,16 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             const float x=cx+(j%4-cols*.5f)*pitch+(pitch-sz)*.5f,y=509+35*row+(forms==3?7:0);
             const int first=dl->VtxBuffer.Size;
             chip(35+j,a[11+j],x,y,j==f.form,sz);
-            if(active==1&&j==f.form)swell(first,pt(x+sz*.5f,y+sz*.5f),beat(side*8+1,j));
+            if(forms>1&&j==f.form)pulse(first,x+sz*.5f,y+sz*.5f,sz,beat(side*8+1,j,active==1?ON:active>1?OK:OFF));
         }
         if(!forms)label(cx,520,31,paper,"—",1);
         for(int k=0;k<2;k++){
             int y=584+70*k;
-            bool focus=active==k+2||(f.merged&&active==3);
-            const int first=dl->VtxBuffer.Size;
+            const bool turn=active==k+2||(f.merged&&active==3);
+            const bool focus=turn||active>k+2; // a confirmed plate stays lit
+            const Pulse q=beat(side*8+2+k,k?a[8]:a[7],turn?ON:focus?OK:OFF);
+            // Its arrows go out as it is confirmed.
+            const float arrows=turn?q.lift:focus?ImMax(0.f,1.f-q.f/8.f):0.f;
             tag(cx-66,y+24,132,36,8,focus);
             label(cx,y+1,19,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("CONJUNTO","PRESET","CONJUNTO"),1,130,focus);
             if(!arenaFighter(a[2])||f.tile)snprintf(buf,sizeof buf,"—");
@@ -604,15 +674,16 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             else snprintf(buf,sizeof buf,"%d / %d",a[7]+1,ImMax(a[7]+1,f.sets));
             // Which way each one is chosen: the set up and down, the costume left and right.
             bool turns=focus && !f.tile && (k?a[9]>1:f.sets>1);
+            const int first=dl->VtxBuffer.Size;
             label(cx,y+26,28,paper,buf,1,turns?80:118);
-            if(turns){
-                float sway=1.5f*sinf((float)ImGui::GetTime()*5.f);
+            if(focus)letters(first,pt(cx,y+42).y,q);
+            if(turns && arrows>0.f){
+                const float sway=4.f*q.tri;const int alpha=(int)(255*arrows);
                 for(int m=-1;m<=1;m+=2){
-                    if(k)arrow(pt(cx+m*(51+sway),y+42),(float)m,0);
-                    else arrow(pt(cx+m*49,y+42+m*sway),0,(float)m);
+                    if(k)arrow(pt(cx+m*(51+sway),y+42),(float)m,0,alpha);
+                    else arrow(pt(cx+m*49,y+42+m*sway),0,(float)m,alpha);
                 }
             }
-            if(focus)swell(first,pt(cx,y+42),1.f+(beat(side*8+2+k,k?a[8]:a[7])-1.f)*.6f);
         }
         if(active==3){
             label(cx,717,16,paper,tr("Ropas dañadas","Damaged clothes","Roupas danificadas"),1,130,f.damaged);
@@ -622,7 +693,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         else if(active==4)label(cx,722,25,paper,tr("LISTO","READY","PRONTO"),1,330,true);
         else for(int j=0;j<(f.merged?3:4);j++)fill(cx-(f.merged?38:52)+j*27,734,23,6,j<=active?cursor:IM_COL32(13,106,112,255),2);
         }
-        const char *phase=lineup?tr("Equipo","Team","Equipe"):active==4?tr("Listo","Ready","Pronto"):
+        const char *phase=active==4?tr("Listo","Ready","Pronto"):lineup?tr("Equipo","Team","Equipe"):
             active==3&&f.merged?tr("3  Conjunto y traje","3  Preset + outfit","3  Conjunto e traje"):active==3?tr("4  Traje","4  Outfit","4  Traje"):active==2?tr("3  Conjunto","3  Preset","3  Conjunto"):
             active==1?tr("2  Forma","2  Form","2  Forma"):tr("1  Personaje","1  Fighter","1  Personagem");
         bevel(pt(gx,767),pt(gx+500,803),9*u,deep);
