@@ -1171,7 +1171,36 @@ void PortObjAnim_PlayData(BobjObj *obj, void *data, s32 mode) {
     ap->layer[0].length = ap->layer[0].data->length;
     ap->mode = mode;
     memset(ap->layer[0].cursor, 0, sizeof(ap->layer[0].cursor));
-}/* Starts one of the eight motions of the model file itself, in the given mode. */
+}
+#ifdef PORT
+/* mi-version: mixes one of the model's own motions into the one playing, at the same point of it; `anim` < 0, no weight or
+   a model without that motion: nothing mixed. */
+void BtlObjAnim_MixModel(BobjObj *obj, s32 anim, f32 weight) {
+    BobjAnimPlayer *ap = &obj->anim;
+    BobjAnimLayer *l = &ap->layer[1];
+    BobjAnim *data = anim >= 0 && anim < 8 && weight > 0.0f ? obj->mdl.modelAnims[anim] : NULL;
+
+    if (data == NULL || data->unk00 != 0x61) { /* (an empty part may point at the next one) */
+        l->data = NULL;
+        ap->mix = 0.0f;
+        return;
+    }
+    if (l->data != data) {
+        l->data = data;
+        l->id = anim;
+        l->length = data->length;
+        memset(l->cursor, 0, sizeof(l->cursor));
+    }
+    ap->mix = weight;
+}
+
+/* The number of the model's own motion that is playing. */
+s32 BtlObjAnim_GetModelMotion(BobjObj *obj) {
+    return obj->anim.layer[0].id;
+}
+#endif
+
+/* Starts one of the eight motions of the model file itself, in the given mode. */
 void BtlObjAnim_PlayModel(BobjObj *obj, s32 anim, s32 mode) {
     BobjMdl *mdl = &obj->mdl;
     BobjAnimPlayer *ap = &obj->anim;

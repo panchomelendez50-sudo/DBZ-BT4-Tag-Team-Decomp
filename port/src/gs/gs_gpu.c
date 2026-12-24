@@ -24,6 +24,7 @@
 #include <string.h>
 #include "gs_internal.h"
 #include "gs_draw.h"
+#include "gs_perf.h"
 #include "shaders.h" /* generated: SPIR-V and GLSL */
 #ifdef _WIN32
 #include "generated/shaders_dxil.h" /* offline compiled; no runtime compiler DLL */
@@ -1648,6 +1649,7 @@ static void vk_frame_end(void) {
         struct { int32_t mode[4]; float misc[4]; float rect[4]; float orig[4]; float extra[4]; } fu;
         int shadowStart;
 
+        if (gPerfEmit) { Perf_Emit(d); } /* BT4_PERF_LOG: one picture a second */
         if (d->native >= 100) { /* a picture uploaded into this display buffer (GsGpu_FbUpload): scaled into its texture */
             SDL_GPUBlitInfo bl;
             if (pass != NULL) {
@@ -2075,6 +2077,7 @@ static void vk_frame_end(void) {
             SDL_DrawGPUPrimitives(pass, d->count, 1, d->first, 0);
         }
     }
+    if (gPerfEmit) { Perf_Emit(NULL); }
     if (pass != NULL) {
         SDL_EndGPURenderPass(pass);
     }
@@ -2287,6 +2290,7 @@ replay_capture_done:;
         sum[2] += sEndT[3] - sEndT[2];
         sum[3] += sEndT[4] - sEndT[3];
         sum[4] += now - sEndT[4];
+        if (gPerfOn) { Perf_EndParts(sEndT, now); }
         if (++count == 60) {
             if (getenv("BT3_GS_VERBOSE") != NULL) {
                 fprintf(stderr, "time:   of ending the frame: uploads %.2f ms, issuing the draws %.2f, waiting for the screen's buffer %.2f, "

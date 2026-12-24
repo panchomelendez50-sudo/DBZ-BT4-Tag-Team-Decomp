@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include <stdio.h>
+#endif
 #include "battle/eft_k.h"
 
 /*
@@ -2337,7 +2340,27 @@ static s32 rushShotFall(EftRushShotWork *w, EftTechArg *arg, f32 *release) {
     return w->type == 1 && BtlFallShot_Get(arg->objId, arg->slot, &from, release) ? (s32)from : 0;
 }
 
+/* The fall needs the lock-on, or the scenery (Kami's lookout) hiding the opponent: there the lock-on is lost and cannot
+   be taken again, and the shot left straight from the fighter's hand. */
+static s32 rushShotFallAims(s32 objId) {
+    extern s32 BtlCharApi_IsSightBlocked(s32 objId);
+
+    return BtlCharApi_IsLockedOn(objId) || BtlCharApi_IsSightBlocked(objId);
+}
+
+/* One line in the log when the shot leaves and one when it ends, with the reason. */
+static void rushShotFallLog(EftRushShotWork *w, EftTechArg *arg, EftTask *task, const char *what) {
+    extern s32 BtlCharApi_IsSightBlocked(s32 objId);
+    Vec4 opp;
+
+    BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &opp);
+    fprintf(stderr, "bt4: falling shot %s: at %.0f %.0f %.0f, opponent %.0f %.0f %.0f, locked %d, hidden %d, task %x, result %x, shot %x\n", what,
+           w->pos.x, w->pos.y, w->pos.z, opp.x, opp.y, opp.z, BtlCharApi_IsLockedOn(arg->objId),
+           BtlCharApi_IsSightBlocked(arg->objId), (unsigned)task->flags, (unsigned)task->hit, (unsigned)w->flags);
+}
+
 static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
+    extern f32 BtlStage_GetInnerRadius(void);
     Vec4 target;
     Vec4 own;
     f32 x;
@@ -2345,7 +2368,7 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
     f32 len;
     s32 i;
 
-    if (BtlCharApi_IsLockedOn(arg->objId)) {
+    if (rushShotFallAims(arg->objId)) {
         BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &target);
         BtlCharApi_GetNodePos(arg->objId, 0x11, &own);
         x = own.x - target.x;
@@ -2362,6 +2385,12 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
         w->pos.y = target.y - from * 0.954f;
         w->pos.z = target.z + z * from * 0.3f;
         w->pos.w = 1.0f;
+        len = sqrtf(w->pos.x * w->pos.x + w->pos.z * w->pos.z);
+        x = BtlStage_GetInnerRadius() - 10.0f; /* outside the stage's edge the shot would end at once (EftHit_ClampToStage) */
+        if (x > 0.0f && len > x) {
+            w->pos.x *= x / len;
+            w->pos.z *= x / len;
+        }
         Vec4_Copy(&w->start, &w->pos);
         Vec3_Sub(&w->dir, &target, &w->pos);
         len = sqrtf(w->dir.x * w->dir.x + w->dir.y * w->dir.y + w->dir.z * w->dir.z);
@@ -2376,6 +2405,8 @@ static void rushShotFallStart(EftRushShotWork *w, EftTechArg *arg, s32 from) {
 
 #define EFT_RUSHSHOT_FALL_FREE 0x400000 /* it has been near: the opponent is not held again (it may dodge and get away) */
 
+#define EFT_RUSHSHOT_FALL_LOGGED 0x800000
+
 /* The opponent is held until the shot is `release` away from it for the first time. */
 static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
     extern void BtlFallShot_Hold(s32 objId);
@@ -2383,7 +2414,7 @@ static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
 
     if (!(w->flags & EFT_RUSHSHOT_FIRED) ||
         (w->flags & (EFT_RUSHSHOT_FALL_FREE | EFT_RUSHSHOT_END | EFT_RUSHSHOT_ENDED | EFT_RUSHSHOT_CONNECTED | EFT_RUSHSHOT_HIT_MOVED)) ||
-        !BtlCharApi_IsLockedOn(arg->objId)) {
+        !rushShotFallAims(arg->objId)) {
         return;
     }
     BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 0x11, &d);
@@ -2393,6 +2424,94 @@ static void rushShotFallHold(EftRushShotWork *w, EftTechArg *arg, f32 release) {
     } else {
         w->flags |= EFT_RUSHSHOT_FALL_FREE;
     }
+}
+
+#define EFT_RUSHSHOT_FALL_GROUND 0x1000000 /* it has exploded on the ground */
+
+/* A miss: the shot goes through the stage (EFT_HIT_FLAG_NEVER), so its ground explosion (the technique's groundFx and
+   groundScale) is started here, once, where its path crosses the ground. What is above the ground the opponent stands on
+   (a roof, Kami's lookout) does not count. The shot itself goes on. */
+static void rushShotFallGround(EftRushShotWork *w, EftTechArg *arg) {
+    extern s32 StgCol_TraceSegment(void *seg);
+    extern s32 StgCol_GetHitPos(void *out);
+    extern f32 BtlCharApi_GetGroundY(s32 objId);
+    extern s32 EftImpact_SpawnBlast(void *arg, f32 scale, f32 rise);
+    extern void BtlCharApi_ShakeCamsNear(Vec4 *pos, f32 near, f32 far, f32 power, f32 time);
+    extern void BtlCharApi_RumbleNear(Vec4 *pos, f32 near, f32 far, f32 power, f32 time);
+    extern void BtlCharSnd_RequestAt(Vec4 *pos, s32 kind, s32 id, f32 near, f32 far);
+    extern void *BtlChar_FindByObjId(s32 objId);
+    extern s32 BtlSuper_GetHitSound(void *chr, s32 slot, s32 alt);
+    struct {
+        Vec4 a;
+        Vec4 b;
+    } seg;
+    struct { /* EftImpactArg */
+        Vec4 pos;
+        Vec4 dir;
+        s32 id;
+        s32 objId;
+        s32 unk28;
+        s32 pad;
+    } impact;
+    Vec4 pos;
+    s16 fx = *(s16 *)((u8 *)arg->def + 0x42);   /* EftHitDef.groundFx */
+    f32 scale = *(f32 *)((u8 *)arg->def + 0x54); /* EftHitDef.groundScale */
+    s32 sound;
+
+    if (!(w->flags & EFT_RUSHSHOT_FIRED) ||
+        (w->flags & (EFT_RUSHSHOT_FALL_GROUND | EFT_RUSHSHOT_END | EFT_RUSHSHOT_ENDED | EFT_RUSHSHOT_CONNECTED | EFT_RUSHSHOT_HIT_MOVED)) ||
+        w->pos.y <= w->prev.y) {
+        return;
+    }
+    Vec4_Copy(&seg.a, &w->prev);
+    Vec4_Copy(&seg.b, &w->pos);
+    seg.a.w = seg.b.w = 1.0f;
+    if (!StgCol_TraceSegment(&seg) || !StgCol_GetHitPos(&pos) ||
+        pos.y < BtlCharApi_GetGroundY(BtlCharApi_GetOpponentObjId(arg->objId)) - 30.0f) {
+        return;
+    }
+    pos.w = 1.0f;
+    w->flags |= EFT_RUSHSHOT_FALL_GROUND;
+    if (fx >= 0) {
+        memset(&impact, 0, sizeof(impact));
+        Vec4_Copy(&impact.pos, &pos);
+        impact.dir.y = -1.0f;
+        impact.id = fx;
+        impact.objId = arg->objId;
+        EftImpact_SpawnBlast(&impact, scale, 1.0f);
+    }
+    /* the technique's sound kind against the stage, as BtlColl_PlayHitSound maps it */
+    sound = BtlSuper_GetHitSound(BtlChar_FindByObjId(arg->objId), arg->slot, 1);
+    sound = sound == 1 ? 0x11 : sound == 2 ? 0x47 : sound == 3 ? 0x4A : 0x12;
+    BtlCharSnd_RequestAt(&pos, 0, sound, 200.0f, 1500.0f);
+    BtlCharApi_ShakeCamsNear(&pos, 100.0f, 1500.0f, 3.0f, 0.5f);
+    BtlCharApi_RumbleNear(&pos, 100.0f, 1000.0f, 1.0f, 0.3f);
+    fprintf(stderr, "bt4: falling shot ground: at %.0f %.0f %.0f, effect %d\n", pos.x, pos.y, pos.z, fx);
+}
+
+#define EFT_RUSHSHOT_FALL_BROKE 0x2000000 /* the explosion of its hit sequence has broken the stage */
+
+/* fall_break1..3= in the mod.txt: at the event 0x4000 of the hit sequence (its explosion) every stage object that near
+   the opponent breaks at once. */
+static void rushShotFallBreak(EftRushShotWork *w, EftTechArg *arg) {
+    extern f32 BtlFallShot_BreakRadius(s32 objId, s32 slot);
+    extern s32 BtlStage_BreakAround(s32 objId, Vec4 *pos, f32 radius);
+    Vec4 pos;
+    f32 radius;
+    s32 count;
+
+    if (!(w->flags & EFT_RUSHSHOT_CONNECTED) || (w->flags & EFT_RUSHSHOT_FALL_BROKE) ||
+        !BtlCharApi_ObjTestAttr(arg->objId, 0x4000)) {
+        return;
+    }
+    radius = BtlFallShot_BreakRadius(arg->objId, arg->slot);
+    if (!(radius > 0.0f)) {
+        return;
+    }
+    w->flags |= EFT_RUSHSHOT_FALL_BROKE;
+    BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(arg->objId), 3, &pos);
+    count = BtlStage_BreakAround(arg->objId, &pos, radius);
+    fprintf(stderr, "bt4: falling shot breaks: %d objects within %.0f of %.0f %.0f %.0f\n", count, radius, pos.x, pos.y, pos.z);
 }
 #endif
 
@@ -2446,6 +2565,7 @@ void EftRushShot_Update(EftTask *task) {
 
                         if (from > 0) {
                             rushShotFallStart(w, arg, from);
+                            rushShotFallLog(w, arg, task, "leaves");
                         }
                     }
 #endif
@@ -2488,8 +2608,12 @@ void EftRushShot_Update(EftTask *task) {
 
         if (rushShotFall(w, arg, &release) > 0) {
             rushShotFallHold(w, arg, release);
+            if (task->step == 2) {
+                rushShotFallGround(w, arg);
+            }
         }
     }
+    rushShotFallBreak(w, arg);
 #endif
     EftRushShot_UpdateAttached(task);
     if (EftShot_TestBits(arg->objId, 0x400)) {
@@ -2512,6 +2636,18 @@ void EftRushShot_Update(EftTask *task) {
     if (w->flags & EFT_RUSHSHOT_COUNT) {
         w->timer += 1.0f;
     }
+#ifdef PORT
+    {
+        f32 release;
+
+        if ((w->flags & EFT_RUSHSHOT_FLIGHT) && !(w->flags & EFT_RUSHSHOT_FALL_LOGGED) &&
+            ((w->flags & (EFT_RUSHSHOT_END | EFT_RUSHSHOT_CONNECTED)) || !(w->flags & EFT_RUSHSHOT_FIRED)) &&
+            rushShotFall(w, arg, &release) > 0) {
+            w->flags |= EFT_RUSHSHOT_FALL_LOGGED;
+            rushShotFallLog(w, arg, task, "ends");
+        }
+    }
+#endif
     if (w->flags & EFT_RUSHSHOT_KILL) {
         BtlTask_SetDead(task);
     } else if (w->flags & EFT_RUSHSHOT_END) {

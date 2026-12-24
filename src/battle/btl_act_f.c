@@ -607,7 +607,11 @@ void BtlSuper_Finish(BtlSuperChr *chr, s32 cls) {
 extern void BtlChargePartner_Play(BtlSuperChr *chr, s32 cls, s32 motion); /* mi-version: charge_partner1..3= of a new fighter */
 extern void BtlClashPartner_Step(BtlSuperChr *chr, s32 loop);
 extern void BtlClashPartner_End(BtlSuperChr *chr);
+extern void BtlChargePartner_Aim(BtlSuperChr *chr, s32 cls);
+extern s32 BtlChargePartner_IsWith(void *chr);
 #else
+#define BtlChargePartner_Aim(chr, cls)
+#define BtlChargePartner_IsWith(chr) 0
 #define BtlChargePartner_Play(chr, cls, motion)
 #define BtlClashPartner_Step(chr, loop)
 #define BtlClashPartner_End(chr)
@@ -747,6 +751,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         }
         if (!(flagsB & 0x1000)) {
             BtlAct_SetPitchMotion(chr, BtlAnim_GetId(chr) + 7, BtlAnim_GetId(chr) + 0xE, aim);
+            BtlChargePartner_Aim(chr, cls);
         }
         if (aim) {
             BtlMove_Step(chr, 2, 5, 2, 0.0f, BTL_KMH(100.0f));
@@ -1149,6 +1154,10 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
     const s32 repel = cls != 2 || BtlCharApi_GetChara(BattleSide_GetObjId(chr->player)) != 117;
 
     if (phase == 0) {
+        BtlChargePartner_Play(chr, cls, 0);
+        if (BtlChargePartner_IsWith(chr)) { /* (the camera of the charge, to see it) */
+            BtlSuper_RequestCut(chr, cls);
+        }
         BtlAnim_Play(chr, SUPER_ANIM(cls, 0), 0.15f);
         BtlSuper_Begin(chr, cls, 0);
         BtlSuper_PlayStartSound(chr, cls, 0);
@@ -1170,6 +1179,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x149:
             aim = 1;
             BtlAnim_AdvanceThen(chr, SUPER_ANIM(cls, 1), 0.0f, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_SetClass(chr, cls);
             if (repel) BtlChar_SetFlag(chr, 0x53);
             break;
@@ -1177,6 +1187,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x128:
         case 0x14A:
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 1);
             BtlSuper_SetObjUnk(chr);
             BtlSuper_VibrateCharge(chr);
             aim = 1;
@@ -1225,11 +1236,19 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
             if (BtlAnim_GetFrame(chr) < BtlObjAnim_QueryEvent(obj, 0x400, 0, 0)) {
                 aim = 1;
             }
+            if (BtlChargePartner_IsWith(chr)) {
+                if (BtlAnim_IsNew(chr)) {
+                    BtlChargePartner_Play(chr, cls, 1);
+                    ChrCam_EndCut(chr);
+                }
+                BtlClashPartner_Step(chr, 0);
+            }
             break;
         case 0x108:
         case 0x12A:
         case 0x14C:
             BtlAnim_AdvanceLoop(chr, 0);
+            BtlClashPartner_Step(chr, 0);
             BtlSuper_ShakeOnEvent(chr, cls, 1);
             BtlSuper_Recoil(chr, cls, 1);
             if (++*timer > BTL_SUPER_TIMEOUT) {
@@ -1243,6 +1262,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         case 0x10B:
         case 0x12D:
         case 0x14F:
+            BtlClashPartner_Step(chr, 0);
             if (cls == 3 && Bt4Balance_FasterRecovery(chr)) BtlAnim_SetStep(chr, 3.0f);
             if (BtlAnim_Advance(chr, 0)) {
                 chr->work[1] = 1;
@@ -1251,6 +1271,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         }
         if (!(BtlSuper_GetFlags(chr, cls) & 0x1000)) {
             BtlAct_SetPitchMotion(chr, BtlAnim_GetId(chr) + 7, BtlAnim_GetId(chr) + 0xE, aim);
+            BtlChargePartner_Aim(chr, cls);
         }
         if (aim) {
             BtlMove_Step(chr, 2, 5, 2, 0.0f, BTL_KMH(100.0f));
@@ -1299,6 +1320,11 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         }
     }
     if (phase == 3) {
+        s32 next = BtlAct_GetRequested(chr);
+
+        if (next < 0x130 || next > 0x132) { /* (a beam clash keeps the partner) */
+            BtlClashPartner_End(chr);
+        }
         BtlSuper_Leave(chr, cls);
     }
 }
@@ -2956,6 +2982,73 @@ void BtlAct_SuperRushFinishHandler(ActGChr *chr, s32 phase) {
         }
     }
 }
+
+#ifdef PORT
+/* mi-version, for BtlScene_CheckStageChange: the cinematic of a technique with flag A 0x200000 (it can destroy the
+   stage). 1 while fighter `side` plays it as the attacker, with the object ids of both; 2 while it is about to start. */
+s32 BtlSuper_StageCinematic(s32 side, s32 *atkObj, s32 *defObj) {
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    ActGChr *chr = BtlChar_Get(side);
+    ActGChr *def;
+    s32 action;
+
+    if (chr == NULL) {
+        return 0;
+    }
+    action = BtlAct_GetCurrent(chr);
+    if (action < 0x12A || action > 0x12F) {
+        return BtlChar_TestFlag(chr, 0x72) || BtlChar_TestFlag(chr, 0x73) ? 2 : 0;
+    }
+    if (!(BtlSuper_GetFlagsA(chr, BtlAct_GetCurrentClass(chr)) & 0x200000)) {
+        return 0;
+    }
+    *atkObj = chr->objId;
+    *defObj = BtlCharApi_GetOpponentObjId(chr->objId);
+    if (action >= 0x12D && (def = BtlChar_Get(chr->thr.defSide)) != NULL) {
+        *defObj = def->objId;
+    }
+    return 1;
+}
+
+/* Whether any fighter is in the cinematic of a technique, on either side of it. */
+s32 BtlSuper_AnyCinematic(void) {
+    extern s32 BtlChar_GetCount(void);
+    s32 i;
+
+    for (i = 0; i < BtlChar_GetCount(); i++) {
+        s32 action = BtlAct_GetCurrent(BtlChar_Get(i));
+
+        if ((action >= 0x12A && action <= 0x12F) || (action >= 0x133 && action <= 0x135) ||
+            (action >= 0x139 && action <= 0x13B)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Whether the technique `chr` is using can go on with a cinematic when it lands (the two flags of the function above:
+   a throw, a catch, or a beam with a closing animation). */
+s32 BtlSuper_MayPlayCinematic(s32 objId) {
+    extern ActGChr *BtlChar_FindByObjId(s32 objId);
+    extern s32 BtlSuper_GetReact(ActGChr *chr, s32 slot);
+    extern s32 BtlSuper_GetType(ActGChr *chr, s32 slot);
+    ActGChr *chr = BtlChar_FindByObjId(objId);
+    s32 slot;
+
+    if (chr == NULL || !BtlAct_IsTechniqueId(BtlAct_GetCurrent(chr))) {
+        return -1;
+    }
+    slot = BtlAct_GetCurrentClass(chr);
+    if (slot < 2 || slot > 4) {
+        return -1;
+    }
+    if (BtlSuper_IsThrow((void *)chr, slot) || BtlSuper_GetType(chr, slot) == 7 || BtlSuper_GetReact(chr, slot) == 0x1D ||
+        BtlSuper_GetReact(chr, slot) == 0x1E) {
+        return chr->player;
+    }
+    return -1;
+}
+#endif
 
 /*
  * Actions 0x133..0x135 (queued for hit reactions 0x1D and 0x1E, slot from the throw block): the victim of a rush

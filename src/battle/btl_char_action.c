@@ -427,6 +427,15 @@ void BtlAct_SetPitchMotion(BtlActChr *chr, s32 motionUp, s32 motionDown, s32 rec
     }
 }
 
+#ifdef PORT
+/* mi-version: the weight BtlAct_SetPitchMotion has just used, -1 (down) .. 1 (up). */
+f32 BtlAct_GetPitchWeight(BtlActChr *chr) {
+    f32 t = chr->pitch / 0.78539816f;
+
+    return t < -1.0f ? -1.0f : 1.0f < t ? 1.0f : t;
+}
+#endif
+
 /* Flag 0x35 -> 1, flag 0x36 -> 0, else the saved value (when asked and valid) or motion flag 0x8000. */
 s32 BtlAct_IsAirMotion(BtlActChr *chr, s32 useSaved) {
     if (BtlChar_TestFlag(chr, 0x35)) {

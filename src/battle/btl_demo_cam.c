@@ -271,6 +271,11 @@ s32 DemoCam_Update(void) {
                 camera->m[3][i] -= camera->m[2][i] * 52.0f;
             }
         }
+        if (gDemoCam->chr != NULL) { /* scene_fit1..3= of the mod.txt */
+            extern void BtlThrow_FitCamera(s32 objId, f32 time, f32 *pos);
+
+            BtlThrow_FitCamera(*(s32 *)((u8 *)gDemoCam->chr + 0x10), gDemoCam->time, gDemoCam->view.world2view2.m[3]);
+        }
 #endif
         Mtx_Mul(&gDemoCam->view.world2view2, &gDemoCam->base, &gDemoCam->view.world2view2);
         Mtx_InverseRT(&gDemoCam->view.world2view2, &gDemoCam->view.world2view2);

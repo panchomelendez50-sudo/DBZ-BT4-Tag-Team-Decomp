@@ -381,6 +381,9 @@ f32 BtlChar_GetSpacing(BtlCtlChr *chr, s32 mode) {
     return r;
 }
 
+#ifdef PORT
+extern void BtlThrow_FitHold(s32 holderId, f32 heldRootY, f32 heldNodeY, f32 *holdY);
+#endif
 /* Keeps a held fighter (flag 0x97) attached to its holder (flag 0x8B): moves one so that the two hold nodes meet. */
 static void TagHold_Apply(BtlCtlChr *holder,BtlCtlChr *held){
     Vec4 holderPos,heldPos,delta;
@@ -390,6 +393,11 @@ static void TagHold_Apply(BtlCtlChr *holder,BtlCtlChr *held){
 
         BtlCharApi_GetNodePos(holder->objId, 0x34, &holderPos);
         BtlCharApi_GetNodePos(held->objId, node, &heldPos);
+#ifdef PORT
+        if (node == 3) { /* scene_fit1..3= of the mod.txt */
+            BtlThrow_FitHold(holder->objId, BtlChar_GetPos(held)->pos.y, heldPos.y, &holderPos.y);
+        }
+#endif
         if (BtlChar_TestFlag(holder, 0x9B)) {
             Vec4_Sub(&delta, &heldPos, &holderPos);
             if (BtlChar_TestFlag(held, 0x34)) {
@@ -446,6 +454,11 @@ void BtlChars_UpdateHold(void) {
 
         BtlCharApi_GetNodePos(holder->objId, 0x34, &holderPos);
         BtlCharApi_GetNodePos(held->objId, node, &heldPos);
+#ifdef PORT
+        if (node == 3) { /* scene_fit1..3= of the mod.txt */
+            BtlThrow_FitHold(holder->objId, BtlChar_GetPos(held)->pos.y, heldPos.y, &holderPos.y);
+        }
+#endif
         if (BtlChar_TestFlag(holder, 0x9B)) {
             Vec4_Sub(&delta, &heldPos, &holderPos);
             if (BtlChar_TestFlag(held, 0x34)) {

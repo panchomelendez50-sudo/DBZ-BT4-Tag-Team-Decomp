@@ -98,6 +98,15 @@ int Port_VBlankUsLeft(void) {
     return sPaceNext > t && sPaceNext - t < 100000000ull ? (int)((sPaceNext - t) / 1000ull) : 0;
 }
 
+/* When the coming vertical blank is due (CLOCK_MONOTONIC, ns; in the past: the game is behind its grid; 0: no grid
+   yet). For the render thread, whose pictures have to be done before the game wants to send its next list. With
+   "Low input lag" the lists are sent apart from the blanks by the game's work: a blank from now, then. */
+unsigned long long Port_BlankDueNs(void) {
+    extern int Port_LateInput(void);
+    extern unsigned long long Port_BlankNs(void);
+    return sPaceNext == 0 ? 0 : Port_LateInput() ? now_ns() + Port_BlankNs() : sPaceNext;
+}
+
 /* How far behind its grid the game is, in microseconds: the coming vertical blank was due that long ago (0: it
    is not due yet, or there is no grid). For gs/gs_draw.c, which leaves pictures out when the machine is behind. */
 int Port_PaceBehindUs(void) {

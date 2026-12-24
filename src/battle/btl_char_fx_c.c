@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include <stdio.h>
+#endif
 #include "battle/btl_char_fx.h"
 
 /*
@@ -479,6 +482,12 @@ void BtlFx_UpdateAll(FxChr *chr) {
     BtlFx_HandleImpactEvents(chr);
     Heap_TagCheck(370+chr->player);
     BtlFx_HandleFlag30Events(chr);
+#ifdef PORT
+    {
+        extern void BtlThrow_BreakStage(FxChr *chr);
+        BtlThrow_BreakStage(chr);
+    }
+#endif
     Heap_TagCheck(380+chr->player);
     BtlFx_PlaySwingSound(chr);
     Heap_TagCheck(390+chr->player);
@@ -835,9 +844,9 @@ static void clashPartnerLoad(s32 side, s32 costume) {
 }
 
 void BtlClashPartner_Preload(void) {
-    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinForms(s32 skin, s32 *out);
+    extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinReachable(s32 skin, s32 *out, s32 max);
     extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
-    s32 side, i, k, n, code, forms[5];
+    s32 side, i, k, n, code, forms[8];
 
     for (side = 0; side < 2; side++) {
         for (i = 0; i < CLASH_KEPT; i++) {
@@ -853,9 +862,10 @@ void BtlClashPartner_Preload(void) {
         }
         for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
             code = BattleSide_GetMemberCostume(side, i);
-            n = code >= 8 ? Port_SkinForms((code - 8) / 4, forms) : 0;
+            /* (the base it can go back to and the forms of its forms too; in the member's costume, which they keep) */
+            n = code >= 8 ? Port_SkinReachable((code - 8) / 4, forms, 8) : 0;
             for (k = 0; k < n; k++) {
-                clashPartnerLoad(side, 8 + forms[k] * 4);
+                clashPartnerLoad(side, 8 + forms[k] * 4 + (code & 3));
             }
         }
     }
@@ -894,7 +904,10 @@ static void clashPartnerPlay(FxChr *chr, s32 res, s32 anim) {
         BtlPartner_Attach(chr, res, id);
     }
     if (clashPartnerOn(chr)) {
+        extern void BtlObjAnim_MixModel(FxObj *obj, s32 anim, f32 weight);
+
         BtlPartner_PlayAnim(chr, 0x19E + anim);
+        BtlObjAnim_MixModel(BtlObj_Get(chr->partner.objId), -1, 0.0f); /* (level: BtlChargePartner_Aim) */
     }
 }
 
@@ -978,6 +991,35 @@ void BtlChargePartner_Play(FxChr *chr, s32 cls, s32 motion) {
     } else {
         sFireSize[chr->player] = 1000;
     }
+}
+
+/* The partner of a beam or chargeable technique aims with the fighter, right after its BtlAct_SetPitchMotion: motions 2 / 3
+   of its model = the charge (0) aimed up / down, 4 / 5 = the shot (1) aimed up / down. Without them it stays level, and so
+   does the model that also trades blows and throws (clash_partner=): those numbers are other motions there. */
+void BtlChargePartner_Aim(FxChr *chr, s32 cls) {
+    extern int Port_SkinChargePartnerFile(int code, int n), Port_SkinClashPartnerFile(int code);
+    extern void BtlObjAnim_MixModel(FxObj *obj, s32 anim, f32 weight);
+    extern s32 BtlObjAnim_GetModelMotion(FxObj *obj);
+    extern f32 BtlAct_GetPitchWeight(FxChr *chr);
+    FxObj *obj;
+    f32 t;
+    s32 code;
+    s32 motion;
+
+    if (!clashPartnerOn(chr) || sRushClass[chr->player] != 0) {
+        return;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    if (Port_SkinChargePartnerFile(code, cls - 2) == Port_SkinClashPartnerFile(code)) {
+        return;
+    }
+    obj = BtlObj_Get(chr->partner.objId);
+    motion = BtlObjAnim_GetModelMotion(obj);
+    if (motion != 0 && motion != 1) {
+        return;
+    }
+    t = BtlAct_GetPitchWeight(chr);
+    BtlObjAnim_MixModel(obj, motion * 2 + (t < 0.0f ? 3 : 2), t < 0.0f ? -t : t);
 }
 
 /* A rush technique with a charge partner: it copies the fighter frame by frame. Its motions: 0, 1 = the charge, 2, 3 = the
@@ -1079,6 +1121,141 @@ s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
     return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
 }
 
+/* fall_break1..3= of the fighter's mod.txt, 0 without it. */
+f32 BtlFallShot_BreakRadius(s32 objId, s32 slot) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    extern int Port_SkinFallBreak(int code, int n);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    return chr != NULL ? Port_SkinFallBreak(BtlMember_GetActive(chr)[1], slot - 2) / 1000.0f : 0.0f;
+}
+
+/* mi-version: fall_break1..3= in the hit sequence of a throw (attacker, actions 0x12D..0x12F), once each: the second step
+   breaks the stage around the attacker (the second value) and the event 0x4000 around the opponent. A falling shot has
+   its own explosion (rushShotFallBreak, eft_k.c). */
+static u8 sThrowBroke[2]; /* 1 the start, 2 the explosion, 4 asked for this frame */
+
+static void throwBreakAround(FxChr *chr, s32 objId, s32 milli, const char *what) {
+    extern s32 BtlStage_BreakAround(s32 objId, Vec4 *pos, f32 radius);
+    Vec4 pos;
+    s32 count;
+
+    BtlCharApi_GetNodePos(objId, 3, &pos);
+    count = BtlStage_BreakAround(chr->objId, &pos, milli / 1000.0f);
+    fprintf(stderr, "bt4: throw %s breaks: %d objects within %d of %d %d %d\n", what, count, milli / 1000, (s32)pos.x,
+            (s32)pos.y, (s32)pos.z);
+}
+
+void BtlThrow_BreakStage(FxChr *chr) {
+    extern int Port_SkinFallBreak(int code, int n), Port_SkinFallBreakStart(int code, int n);
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    s32 n;
+    s32 code;
+    s32 milli;
+    s32 step;
+    f32 from;
+    f32 release;
+
+    if (chr->player < 0 || chr->player > 1) {
+        return;
+    }
+    n = BtlAct_GetCurrent(chr) - 0x12D;
+    if (n < 0 || n > 2) {
+        sThrowBroke[chr->player] = 0;
+        return;
+    }
+    code = BtlMember_GetActive(chr)[1];
+    step = BtlAnim_GetId(chr) - ((n + 2) * 0x22 + 0xC1 + 0x17);
+    if (step == 0 && (sThrowBroke[chr->player] & 1)) { /* (another sequence right after the last) */
+        sThrowBroke[chr->player] = 0;
+    }
+    if (step >= 1 && step <= 4 && !(sThrowBroke[chr->player] & 1)) {
+        sThrowBroke[chr->player] |= 1;
+        milli = Port_SkinFallBreakStart(code, n);
+        if (milli > 0) {
+            throwBreakAround(chr, chr->objId, milli, "start");
+        }
+    }
+    if (step >= 0 && step <= 4 && !(sThrowBroke[chr->player] & 6) && BtlAnim_TestAttr(chr, 0x4000)) {
+        sThrowBroke[chr->player] |= 4; /* (a frame later: on a cut the opponent may not have been moved to its place yet) */
+    } else if (sThrowBroke[chr->player] & 4) {
+        sThrowBroke[chr->player] ^= 4 | 2;
+        milli = Port_SkinFallBreak(code, n);
+        if (milli > 0 && !BtlFallShot_Get(chr->objId, n + 2, &from, &release)) {
+            throwBreakAround(chr, BtlCharApi_GetOpponentObjId(chr->objId), milli, "explosion");
+        }
+    }
+}
+
+/* scene_fit1..3= in the mod.txt: the hit sequence of a throw made for an opponent of one height, fitted to the one it has.
+   Returns the technique (0..2), or -1 outside of it; fit = the height, the opponent's distance in front of the fighter,
+   the first and last frame of the shot that shows them holding the partner's model, the frame that model is back at,
+   how high that opponent's hips are (0: not given). */
+static s32 throwSceneFit(FxChr *chr, f32 *fit, f32 *height) {
+    extern int Port_SkinSceneFit(int code, int n, float *fit);
+    extern s32 BtlCharApi_GetOpponentObjId(s32 objId);
+    extern f32 BtlCharApi_GetHeight(s32 objId);
+    s32 n = BtlAct_GetCurrent(chr) - 0x12D;
+
+    if (n < 0 || n > 2 || !Port_SkinSceneFit(BtlMember_GetActive(chr)[1], n, fit)) {
+        return -1;
+    }
+    *height = BtlCharApi_GetHeight(BtlCharApi_GetOpponentObjId(chr->objId));
+    return *height > 1.0f ? n : -1;
+}
+
+/* The opponent hangs by the hips from the fighter's node 52: a giant would stand waist-deep in the ground, a child in the
+   air. holdPos goes up or down so that the feet are where those of the opponent it was made for are. */
+void BtlThrow_FitHold(s32 holderId, f32 heldRootY, f32 heldNodeY, f32 *holdY) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(holderId);
+    f32 fit[6];
+    f32 height;
+
+    if (chr != NULL && throwSceneFit(chr, fit, &height) >= 0 && fit[5] > 0.0f) {
+        *holdY -= (heldRootY - heldNodeY) - fit[5];
+    }
+}
+
+/* How far up the partner's model goes, so that its bottom rests on the opponent's hands (they do not grow quite as the
+   height does). Not in the shots between, which are the fighter's own. */
+static f32 throwPartnerLift(FxChr *chr) {
+    extern f32 BtlCharApi_GetChargedUnkC78(s32 objId);
+    f32 fit[6];
+    f32 height;
+    f32 time;
+
+    if (throwSceneFit(chr, fit, &height) < 0) {
+        return 0.0f;
+    }
+    time = BtlCharApi_GetChargedUnkC78(chr->objId);
+    if (time >= fit[3] + 1.0f && time < fit[4]) {
+        return 0.0f;
+    }
+    return (height - fit[0]) * (height > fit[0] ? 1.15f : 1.6f);
+}
+
+/* The scene's camera (its position, relative to the fighter): in that one shot, as far from the opponent's feet as they
+   are tall. */
+void BtlThrow_FitCamera(s32 objId, f32 time, f32 *pos) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+    f32 fit[6];
+    f32 height;
+
+    if (chr == NULL || throwSceneFit(chr, fit, &height) < 0 || time < fit[2] || time >= fit[3] + 1.0f) {
+        return;
+    }
+    height /= fit[0];
+    pos[0] *= height;
+    if (height > 1.0f) { /* (from lower down, to see more than the head and arms of a giant) */
+        pos[1] = pos[1] * height + fit[5] * (height < 2.0f ? height - 1.0f : 1.0f);
+    } else { /* (the hips are 3 above the scene's origin) */
+        pos[1] = (pos[1] - fit[5] + 3.0f) * height + fit[5] - 3.0f;
+    }
+    pos[2] = (pos[2] + fit[1]) * height - fit[1];
+}
+
 void BtlFallShot_Hold(s32 objId) {
     extern FxChr *BtlChar_FindByObjId(s32 objId);
     FxChr *chr = BtlChar_FindByObjId(objId);
@@ -1162,7 +1339,19 @@ void BtlPartner_Update(FxChr *chr) {
         obj = BtlChar_GetObj(chr);
         pos = &obj->pos;
         partner = BtlObj_Get(p->objId);
+#ifdef PORT
+        {
+            Vec4 lifted;
+
+            Vec4_Copy(&lifted, pos);
+            if (!clashPartnerOn(chr)) {
+                lifted.y -= throwPartnerLift(chr);
+            }
+            BtlFxObj_Place(partner, &lifted, &obj->rot);
+        }
+#else
         BtlFxObj_Place(partner, pos, &obj->rot);
+#endif
         BtlObj_SaveNodePositions(partner, 0);
         BtlObjAnim_SamplePose(partner);
         BtlObjAnim_UpdateEvents(partner);

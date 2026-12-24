@@ -21,7 +21,10 @@ extern float gsScale;
 #define MAX_TARGETS 24
 #define MAX_VU_VERTS (1 << 19)
 #define MAX_VU_IDX (1 << 20)
-#define MAX_VU_UNIFORMS 8192
+/* One block for each piece of a fighter's model and view, three with the rim light on. 8192 were too few in split
+   screen with heavy models: what came last was left out (measured: 4070 pieces asked for, 2696 drawn; heads, or
+   the whole second fighter). Not above 32768: gs_draw.c pairs blocks by 16-bit numbers. */
+#define MAX_VU_UNIFORMS 32768
 #define MAX_TEX 8192
 #define TEX_BUCKETS 32768 /* a power of two, four times MAX_TEX */
 #define MAX_CLUTS 64

@@ -39,6 +39,7 @@ static uint32_t sPresentationObject;
 #include "gs_texpack.h" /* texture packs (replacement textures) */
 #include "menu_text.h"  /* editable labels in the original menu texture slots */
 #include "menu_labels.h"      /* European menu art and native language selector pictures */
+#include "gs_perf.h"          /* BT4_PERF_LOG */
 #include "mods.h"             /* the look script mods ask for (bt3.look) */
 #include "tag_menu_movie.h"
 #include "../../../include/hud_placement.h"
@@ -278,6 +279,7 @@ static int menu_piece_moving(const Vtx *v, const Vtx *last, float x0, float x1, 
 static void menu_hd_trim(uint64_t incoming);
 static void texture_cache_trim(void);
 void GsGpu_InterpPump(int ahead_ms, int all);
+static void perf_list_start(void);
 void GsGpu_ListStart(void) {
     /* In a single-threaded backend the next list can arrive before the final
        scheduled picture. Finish it before replacing its geometry or textures,
@@ -290,6 +292,7 @@ void GsGpu_ListStart(void) {
     gDrawTexNs = gDrawPipeNs = gDrawUpBytes = gDrawImgNs = gDrawLookNs = gDrawVuNs = gDrawXferNs = 0;
     gDrawNewTex = gDrawImgMade = gDrawImgFreed = gDrawImgPooled = 0;
     gDrawLogged = 0;
+    if (!gGsResim) { perf_list_start(); } /* BT4_PERF_LOG */
 }
 
 static uint64_t gpu_now(void) {
@@ -2252,6 +2255,7 @@ static int sPresentationHudScope;
 static int presentation_hud(void) {
     return sPresentationHudScope || (!gPortMenuMode && ((gsAnchor>=1 && gsAnchor<=6) || gsAnchor==8));
 }
+#include "gs_perf.inc"
 extern int PortHud_Hidden(void);
 static int sHudScope;
 static int sHudPlacement;
@@ -2262,6 +2266,7 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
+    PERF_VIEW(ctx);
     uint64_t prim = gGs.prim, t0 = gGs.tex0[ctx];
     int fst = (prim >> 8) & 1, gouraud = (prim >> 3) & 1, n = type == 6 ? 2 : type == 3 ? 3 : type == 1 ? 2 : 1;
     float tw = (float)(1u << ((t0 >> 26) & 15)), th = (float)(1u << ((t0 >> 30) & 15)), us, vs;
@@ -2700,6 +2705,8 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
     float us, vs;
     uint32_t i, k, flag;
 
+    gPerfVuGroup = PERF_VU_SHADOW;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -2755,6 +2762,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 
 /* Vertex program 4 as a shader: one strip of stage geometry (see shaders/vu4.vert). Vertices: position, colour
    (0..255 floats), texture coordinates, 48 bytes; the screen matrix is VU memory 0..3. */
+static struct { uint32_t draws; unsigned frame; } sVu4Same; /* the last call was added to the last draw call */
 void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *consts) {
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
@@ -2764,6 +2772,9 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     float us, vs;
     uint32_t i, k;
 
+    sVu4Same.draws = 0;
+    gPerfVuGroup = PERF_VU_STAGE;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -2794,12 +2805,131 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     last = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
     if (last != NULL && same_state(last, &d) && memcmp(&gsVuUni[last->uniform], &u, sizeof(u)) == 0) {
         last->count += d.count;
+        sVu4Same.draws = gsDrawCount;
+        sVu4Same.frame = gGsFrame;
         return;
     }
     d.uniform = (int)gsVuUniCount;
     gsVuUni[gsVuUniCount++] = u;
     d.object=sPresentationObject;
     gsDraws[gsDrawCount++] = d;
+}
+
+/* The next strip of the same, when nothing has reached the GS since (hle_program4): into the same draw call. Only
+   after a strip that was itself added to it the long way. 0: not taken, the long way then. */
+int GsGpu_DrawVu4Again(int ctx, const float *vertices, uint32_t count, const float *consts) {
+    GsDraw *last;
+    uint32_t i, *o, v = gsVuVertCount;
+
+    if (GS_NO_PICTURE || sVu4Same.draws == 0 || sVu4Same.draws != gsDrawCount || sVu4Same.frame != gGsFrame ||
+        gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX) {
+        return 0;
+    }
+    last = &gsDraws[gsDrawCount - 1];
+    if (memcmp(gsVuUni[last->uniform].screen, consts, 64) != 0) {
+        return 0;
+    }
+    gPerfVuGroup = PERF_VU_STAGE;
+    PERF_VIEW(ctx);
+    o = &gsVuIdx[gsVuIdxCount];
+    for (i = 0; i + 2 < count; i++, o += 3) {
+        o[0] = v + i;
+        o[1] = v + i + 1;
+        o[2] = v + i + 2;
+    }
+    gsVuIdxCount += (count - 2) * 3;
+    last->count += (count - 2) * 3;
+    memcpy(&gsVuVerts[v * 12], vertices, count * 48);
+    gsVuVertCount += count;
+    gsTargets[last->target].draws++;
+    return 1;
+}
+
+/* A fighter's strips joined. The program draws each strip in two layers (texture, shading; a third with the rim
+   light), so two strips of the same part and material never came one after the other and each was three draw calls:
+   a fighter imported with short strips (measured: 1489 of them, three triangles each, in 260 runs of the same part
+   and material) made 12,500 draw calls a tick in split screen, too many for an in-between picture. A strip with the
+   state, texture and constants of the one before, both layers, goes into that one's draw calls: the layers share
+   their triangles, so all of them grow by the same range. Every triangle is still drawn, in the same order within
+   its layer. What the order between the layers could change is a triangle that lies exactly on another of the run
+   (it would be shaded twice): such a strip starts a run of its own. BT4_FIGHTER_JOIN=0: every strip by itself. */
+#define JOIN_TRIS 512 /* the triangles of a run, at most */
+static struct {
+    uint32_t at, end;      /* the run's draw calls: [at, end); end 0: no run */
+    unsigned frame;
+    int stage;             /* within a strip: 1 = its first layer was recorded at `at`, 2 = it waits in `held` */
+    const float *vertices; /* the strip */
+    uint32_t count;
+    GsDraw held;
+    Vu0Uniform heldU;
+    uint32_t tris, gen;
+    struct { uint32_t gen, tri; } seen[JOIN_TRIS * 2];
+} sJoin;
+static int sJoinPair; /* the two layers of one strip are coming (GsGpu_Vu0Pair) */
+
+/* The strip's triangles into the run's set. 0: one of them is there already, or there is no more room. */
+static int join_tris(const float *vertices, uint32_t count) {
+    uint32_t i, h[3] = {0, 0, 0};
+
+    if (sJoin.tris + count > JOIN_TRIS) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        const uint32_t *w = (const uint32_t *)&vertices[i * 12];
+        uint32_t v = ((w[0] * 2654435761u ^ w[1]) * 2246822519u ^ w[2]) * 3266489917u, tri, at;
+        h[i % 3] = v ^ v >> 15;
+        if (i < 2 || h[0] == h[1] || h[1] == h[2] || h[0] == h[2]) { /* (one without a surface only joins two others) */
+            continue;
+        }
+        tri = (h[0] + h[1] + h[2]) * 2654435761u; /* (the same for the three corners in any order) */
+        for (at = tri >> 22; sJoin.seen[at].gen == sJoin.gen; at = (at + 1) % (JOIN_TRIS * 2)) {
+            if (sJoin.seen[at].tri == tri) {
+                return 0;
+            }
+        }
+        sJoin.seen[at].gen = sJoin.gen;
+        sJoin.seen[at].tri = tri;
+        sJoin.tris++;
+    }
+    return 1;
+}
+
+static void join_start(void) { /* a run begins with the draw just recorded */
+    sJoin.at = gsDrawCount - 1;
+    sJoin.end = 0;
+    sJoin.frame = gGsFrame;
+    sJoin.stage = 1;
+    sJoin.tris = 0;
+    sJoin.gen++;
+    if (!join_tris(sJoin.vertices, sJoin.count)) { /* (it lies on itself: nothing is added to it) */
+        sJoin.tris = JOIN_TRIS;
+    }
+}
+
+static void join_release(void) { /* the first layer that waited is recorded by itself after all */
+    sJoin.stage = 0;
+    if (gsDrawCount == MAX_DRAWS || gsVuUniCount == MAX_VU_UNIFORMS) {
+        return;
+    }
+    sJoin.held.uniform = (int)gsVuUniCount;
+    gsVuUni[gsVuUniCount++] = sJoin.heldU;
+    gsDraws[gsDrawCount++] = sJoin.held;
+    join_start();
+}
+
+void GsGpu_Vu0Pair(int on) { /* gs_vu1.c hle_program0: 1 before the two layers of a strip, 0 after them */
+    static int join = -1;
+    if (join < 0) {
+        join = getenv("BT4_FIGHTER_JOIN") == NULL || atoi(getenv("BT4_FIGHTER_JOIN")) != 0;
+    }
+    if (!on && sJoin.stage != 0) { /* (the second layer did not come) */
+        if (sJoin.stage == 2) {
+            join_release();
+        }
+        sJoin.stage = 0;
+        sJoin.end = 0;
+    }
+    sJoinPair = on && join;
 }
 
 /* Vertex program 0 as a shader: one strip of the fighters' models (see shaders/vu0.vert and gs_vu1.c). The strip
@@ -2812,7 +2942,10 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     GsDraw d, *last;
     float us, vs;
     uint32_t i, k;
+    int pair = sJoinPair && layer <= 1, shared = 0;
 
+    gPerfVuGroup = layer == 2 ? PERF_VU_SHADOW : layer == 3 || layer == 4 ? PERF_VU_EFFECT : PERF_VU_FIGHTER;
+    PERF_VIEW(ctx);
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
         return;
@@ -2828,7 +2961,6 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
            draw run, which a single snapshot of the alpha buffer cannot see. */
         d.pipeline = pipeline_get(ctx, 0, 1, 1);
     }
-    date_snapshot(&d);
     memcpy(u.boneA, &consts[0], 64);
     memcpy(u.boneB, &consts[16], 64);
     memcpy(u.pivotA, &consts[32], 16);
@@ -2844,6 +2976,47 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     u.misc[3] = (float)layer;
     u.light2[0] = consts[41]; u.light2[1] = consts[45]; u.light2[2] = consts[49]; u.light2[3] = consts[53];
     d.vu = 1;
+    u.target[0] = u.target[1] = u.target[2] = u.target[3] = 0.0f;
+    u.target[0] = lowres_now(d.target) ? (float)SCALE : 1.0f; /* (a work buffer at the PS2's resolution: target_lowres) */
+    pair = pair && d.misc[1] == 0.0f;
+    if (layer == 0) {
+        sJoin.vertices = vertices;
+        sJoin.count = count;
+        sJoin.stage = 0;
+        if (pair && sJoin.end != 0 && sJoin.end == gsDrawCount && sJoin.frame == gGsFrame &&
+            gsDraws[sJoin.at].first + gsDraws[sJoin.at].count == gsVuIdxCount && gsDraws[sJoin.at].object == sPresentationObject &&
+            same_state(&gsDraws[sJoin.at], &d) && memcmp(&gsVuUni[gsDraws[sJoin.at].uniform], &u, sizeof(u)) == 0 &&
+            join_tris(vertices, count)) {
+            sJoin.stage = 2; /* (whether it joins the run, the other layer has to say as well) */
+        }
+    } else if (sJoin.stage != 0) {
+        int same = pair && layer == 1 && vertices == sJoin.vertices && count == sJoin.count;
+        if (sJoin.stage == 2) {
+            if (same && same_state(&gsDraws[sJoin.at + 1], &d) && memcmp(&gsVuUni[gsDraws[sJoin.at + 1].uniform], &u, sizeof(u)) == 0) {
+                for (i = sJoin.at; i < sJoin.end; i++) {
+                    gsDraws[i].count += sJoin.held.count;
+                }
+                gsTargets[d.target].draws++;
+                sJoin.stage = 0;
+                return;
+            }
+            join_release();
+        }
+        shared = same && sJoin.stage == 1 && gsDrawCount == sJoin.at + 1;
+        if (!shared) {
+            sJoin.stage = 0;
+            sJoin.end = 0;
+        }
+        if (gsDrawCount == MAX_DRAWS || gsVuUniCount == MAX_VU_UNIFORMS) {
+            return;
+        }
+    }
+    date_snapshot(&d);
+    if (shared) { /* the same triangles as the layer before */
+        d.first = gsDraws[sJoin.at].first;
+        d.count = gsDraws[sJoin.at].count;
+        goto stored;
+    }
     d.first = gsVuIdxCount;
     for (i = 0; i + 2 < count; i++) { /* strip -> triangles */
         if (layer == 4) { /* debris: a flagged vertex does not complete a triangle */
@@ -2860,9 +3033,15 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     d.count = gsVuIdxCount - d.first;
     memcpy(&gsVuVerts[gsVuVertCount * 12], vertices, count * 48);
     gsVuVertCount += count;
+stored:
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
-    u.target[0] = lowres_now(d.target) ? (float)SCALE : 1.0f; /* (a work buffer at the PS2's resolution: target_lowres) */
+    if (sJoin.stage == 2) { /* (only the first layer gets here with it) */
+        d.object = sPresentationObject;
+        sJoin.held = d;
+        sJoin.heldU = u;
+        return;
+    }
     last = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
     if (last != NULL && same_state(last, &d) && memcmp(&gsVuUni[last->uniform], &u, sizeof(u)) == 0) {
         last->count += d.count;
@@ -2872,6 +3051,12 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     gsVuUni[gsVuUniCount++] = u;
     d.object=sPresentationObject;
     gsDraws[gsDrawCount++] = d;
+    if (pair && layer == 0) {
+        join_start();
+    } else if (shared) {
+        sJoin.stage = 0;
+        sJoin.end = gsDrawCount;
+    }
     /* A script mod's rim light (bt3.look): after a fighter's shading layer, in the picture itself, the same triangles
        again (layer 6 of shaders/vu0.vert): light added along the edges of the silhouette, more on the side facing
        the light, nothing written to depth. */
@@ -2899,6 +3084,9 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
         r.uniform = (int)gsVuUniCount;
         gsVuUni[gsVuUniCount++] = u;
         gsDraws[gsDrawCount++] = r;
+        if (shared) {
+            sJoin.end = gsDrawCount;
+        }
     }
 }
 
@@ -5898,6 +6086,10 @@ static void interp_forget(void) {
     sInterpViewLoaded = -1;
 }
 static int sInterpCap = 8;
+static void perf_line_state(uint64_t *cost, int *cap) { /* gs_perf.inc */
+    *cost = sInterpCostNs;
+    *cap = sInterpCap;
+}
 
 static void interp_cost(uint64_t ns) {
     static int said;
@@ -5946,7 +6138,9 @@ static void interp_show(int step) {
            pictures keep coming at the same rate: a frame counter's lows, and a display that follows the pictures'
            rate (G-Sync, FreeSync), no longer see a tick's worth of nothing at every cut. */
         uint64_t t0 = gpu_now();
+        perf_picture_begin(step >= sInterpSteps);
         sBackend->frameEnd();
+        perf_picture_end();
         interp_cost(gpu_now() - t0);
         interp_present_log(step < sInterpSteps ? 'D' : 'R');
         if (step >= sInterpSteps) {
@@ -5961,20 +6155,26 @@ static void interp_show(int step) {
             sInterpUnlimited ? GsPresent_UnlimitedTime(gpu_now(),sInterpClockStarted,sInterpTickNs) : (float)step / (float)sInterpSteps;
 
         if (step > 1) {
+            PERF_T0(p0);
             interp_build(t, 0); /* (the first was built to decide whether the tick can be blended at all) */
+            PERF_ADD(PR_BUILD, p0);
         }
         if (getenv("BT3_INTERP_STEPLOG") != NULL) {
             fprintf(stderr, "step %d of %d, t %.3f, frame %u\n", step, sInterpSteps, t, gGsFrame);
         }
         if (getenv("BT3_INTERP_3D") == NULL) { /* (BT3_INTERP_3D=1: the vertex programs' draws only, as the first prototype) */
+            PERF_T0(p0);
             interp_build_verts(t);
             interp_wall(t);
+            PERF_ADD(PR_VERTS, p0);
             gsVerts = sInterpBlendVerts;
         }
         gsVuUni = sInterpBlend;
         if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
             uint64_t t0 = gpu_now();
+            perf_picture_begin(0);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t0);
         } else {
             gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
@@ -5985,11 +6185,15 @@ static void interp_show(int step) {
         interp_present_log('B');
         gInterpShown++;
     } else {
+        PERF_T0(p0);
         interp_remember(); /* (only now: the in-between pictures were built from the previous tick's copy) */
+        PERF_ADD(PR_KEEP, p0);
         interp_wall_real();
         {
             uint64_t t0 = gpu_now();
+            perf_picture_begin(1);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t0);
         }
         interp_wall_restore();
@@ -6019,15 +6223,49 @@ static int interp_show_next(void) {
     {
         int step = sInterpNext;
         sInterpNext = step == sInterpSteps ? 0 : step + 1;
+        PERF_T0(p0);
         interp_show(step);
+        PERF_ADD(PR_BUSY, p0);
     }
     return 1;
+}
+
+/* The render thread's pictures and the game's grid of vertical blanks. The game waits for the whole tick's pictures
+   before it goes to its blanks (sceGsSyncPath in Gfx_EndFrame). The real picture's moment is counted from when the
+   in-between one was shown; with a heavy list (measured in split screen: 14.5 ms until the first picture, 7 ms for
+   the real one) it was done after the tick's last blank, so every tick came late although the thread had stood idle
+   for 12 ms before that picture: the fight ran at 84%, or skipped pictures to keep up. So a picture is not waited
+   for longer than lets the remaining ones be done by that blank; where there is time nothing changes.
+   BT4_INTERP_GRID=0: as before. */
+static uint64_t sInterpBlank;  /* when the first blank after the hand-over is due (0: no grid) */
+static uint64_t sInterpShowNs; /* what one of these pictures takes: the longest of late */
+void GsGpu_InterpGrid(uint64_t blank) { /* (from the game's thread while the render thread is idle) */
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT4_INTERP_GRID") == NULL || atoi(getenv("BT4_INTERP_GRID")) != 0;
+    }
+    sInterpBlank = on ? blank : 0;
+}
+static void interp_show_took(uint64_t ns) {
+    if (ns > 12000000ull) { /* (a hitch does not count for more) */
+        ns = 12000000ull;
+    }
+    sInterpShowNs = ns > sInterpShowNs ? ns : sInterpShowNs - (sInterpShowNs - ns) / 8;
 }
 
 /* When the tick's next picture is due. */
 static uint64_t interp_due(void) {
     uint64_t due = sInterpBlendShown + (uint64_t)(sInterpNext - 1) * (sInterpTickNs / (uint64_t)sInterpSteps);
-    return due > sInterpBlendTook ? due - sInterpBlendTook : 0; /* (replaying the list takes that long again) */
+    due = due > sInterpBlendTook ? due - sInterpBlendTook : 0; /* (replaying the list takes that long again) */
+    if (sInterpBlank != 0 && !sInterpUnlimited && Gs_RenderThreaded()) {
+        uint64_t end = sInterpBlank + sInterpTickNs - Port_BlankNs(); /* the tick's last blank */
+        uint64_t need = (uint64_t)(sInterpSteps - sInterpNext + 1) * sInterpShowNs + 1000000ull;
+        uint64_t last = end > need ? end - need : 0;
+        if (due > last) {
+            due = last;
+        }
+    }
+    return due;
 }
 
 /* With the render thread (BT3_GS_THREAD) the tick's pictures after the first are its: it shows each when it is due,
@@ -6066,6 +6304,7 @@ void GsGpu_InterpRun(void) {
             break;
         }
         if(sInterpUnlimited)sInterpBlendTook=gpu_now()-replayBegan;
+        interp_show_took(gpu_now() - replayBegan);
     }
     __atomic_store_n(&sInterpHurry, 0, __ATOMIC_RELEASE);
 }
@@ -6214,6 +6453,7 @@ static void skip_decide(void) {
     (void)gPortNetWindowClose;
     sSkipRun = skip ? sSkipRun + 1 : 0;
     sSkipped += (unsigned)skip;
+    sPerfSkipped += (unsigned)skip; /* BT4_PERF_LOG */
     gsSkipFrame = skip;
     if (getenv("BT3_GS_VERBOSE") != NULL && gGsFrame % 120 == 0 && sSkipped != 0) {
         fprintf(stderr, "skip: %u ticks were not shown in the last 120 pictures (the game was %d.%d ms behind just now)\n", sSkipped, behind / 1000, behind / 100 % 10);
@@ -6316,13 +6556,21 @@ void GsGpu_FrameEnd(void) {
             sInterpTickNs = (uint64_t)blanks * Port_BlankNs();
         }
         if (gsInterp > 0 && sDuelMode==DUEL_FULL) {
+            PERF_T0(p0);
             interp_signatures(sInterpSig);
             sInterpPrimCount = interp_prims(sInterpPrims);
+            PERF_ADD(PR_SIGN, p0);
             /* Each recorded list owns a plan, even when two lists share the
                profiling frame number (for example during scene transitions). */
             sInterpPlanFrame = ~0u;
         }
-        if (gsInterp > 0 && sInterpSteps > 1 && interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1)) {
+        int blend = 0;
+        if (gsInterp > 0 && sInterpSteps > 1) {
+            PERF_T0(p0);
+            blend = interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1);
+            PERF_ADD(PR_BUILD, p0);
+        }
+        if (blend) {
             uint64_t before;
 
             sInterpSaved.verts = gsVertCount;
@@ -6365,8 +6613,11 @@ void GsGpu_FrameEnd(void) {
                in-between tick keeps it. Not where nothing is shown (BT3_INTERP_REALONLY, a run without pictures). */
             int repeat = gsInterp > 0 && sInterpSteps > 1 && !GS_NO_PICTURE && gsDrawCount != 0 && getenv("BT3_INTERP_REALONLY") == NULL &&
                          getenv("BT3_INTERP_NOREPEAT") == NULL;
+            PERF_COUNT(sPerfPlain);
             if (gsInterp > 0 && sDuelMode==DUEL_FULL) {
+                PERF_T0(p0);
                 interp_remember();
+                PERF_ADD(PR_KEEP, p0);
                 gInterpSkipped++;
             }
             if (repeat) {
@@ -6384,7 +6635,9 @@ void GsGpu_FrameEnd(void) {
             }
             t1 = gpu_now();
             sInterpClockStarted = t1;
+            perf_picture_begin(1);
             sBackend->frameEnd();
+            perf_picture_end();
             interp_cost(gpu_now() - t1);
             interp_present_log('S');
             /* A resize invalidates the list just saved for repeated pictures. */
@@ -6399,5 +6652,6 @@ void GsGpu_FrameEnd(void) {
         }
     }
     gGpuEndNs += gpu_now() - t0;
+    PERF_ADD(PR_BUSY, t0);
     skip_decide();
 }

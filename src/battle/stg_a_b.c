@@ -472,6 +472,36 @@ s32 BtlStage_DestroyObjByAttack(s32 owner, s32 idx, Vec4 *hitPos) {
 }
 #endif
 
+#ifdef PORT
+/* mi-version: breaks at once, for fighter objId, every unbroken object a fighter's body can break (type 0x100) whose
+   bounding sphere is, seen from above, within `radius` of pos. Returns how many. */
+s32 BtlStage_BreakAround(s32 objId, Vec4 *pos, f32 radius) {
+    StgObj *obj;
+    StgPart *part;
+    s32 count = 0;
+    u32 i;
+    f32 dx;
+    f32 dz;
+    f32 reach;
+
+    for (i = 0; i < gBtlStage->objCount; i++) {
+        obj = &gBtlStage->objs[i];
+        part = obj->parts[0] != NULL ? obj->parts[0] : obj->parts[2] != NULL ? obj->parts[2] : obj->parts[4];
+        if ((obj->state & STG_OBJ_BROKEN) || !(obj->type & 0x100) || part == NULL) {
+            continue;
+        }
+        dx = part->x - pos->x;
+        dz = part->z - pos->z;
+        reach = radius + part->radius;
+        if (dx * dx + dz * dz <= reach * reach) {
+            BtlStage_DestroyObj(objId, i, pos);
+            count++;
+        }
+    }
+    return count;
+}
+#endif
+
 /* 1 when object idx is broken. */
 s32 BtlStage_IsObjBroken(s32 idx) {
     if (gBtlStage->objs[idx].state & STG_OBJ_BROKEN) {

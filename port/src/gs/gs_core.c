@@ -27,6 +27,7 @@
 #include <time.h>
 #include "gs_internal.h"
 #include "../../include/port_render_markers.h"
+#include "gs_perf.h" /* BT4_PERF_LOG */
 #include "../port_addr.h"
 
 #define SURF_W 1024
@@ -899,7 +900,16 @@ static void prim_update(void) {
     gs.prim = (gs.prmodecont & 1) ? gs.primRaw : (gs.primRaw & (7 | PORT_PRIM_METADATA)) | (gs.prmode & 0x7F8);
 }
 
+/* Goes up with everything that reaches the GS (a register, GIF data): the same number, the same GS state. For the
+   stage's batches (hle_program4 in gs_vu1.c). */
+uint32_t gGsTouch;
+void Gs_SameHead(void) { /* (such a batch's two register writes, left out: they still count) */
+    sStat[3]++;
+    sStat[4] += 2;
+}
+
 static void reg_write(uint32_t addr, uint64_t d) {
+    gGsTouch++;
     sStat[4]++;
     if (sDumpFrame == (int)sFrame && (addr == 0x4C || addr == 0x4D || addr == 0x18 || addr == 0x19 || addr == 0x40 || addr == 0x41 ||
                                        addr == 0x4E || addr == 0x4F || addr == 0x1A || addr == 0x1B)) {
@@ -922,17 +932,17 @@ static void reg_write(uint32_t addr, uint64_t d) {
     case 0x1A: gs.prmodecont = d; prim_update(); break;
     case 0x1B: gs.prmode = d; prim_update(); break;
     case 0x3B: gs.texa = d; break;
-    case 0x40: case 0x41: gs.scissor[addr - 0x40] = d; break;
+    case 0x40: case 0x41: if (gPerfOn && gs.scissor[addr - 0x40] != d) { Perf_StateDirty(); } gs.scissor[addr - 0x40] = d; break;
     case 0x42: case 0x43: gs.alpha[addr - 0x42] = d; break;
     case 0x47: case 0x48: gs.test[addr - 0x47] = d; break;
     case 0x4A: case 0x4B: gs.fba[addr - 0x4A] = d & 1; break;
-    case 0x4C: case 0x4D: gs.frame[addr - 0x4C] = d; break;
+    case 0x4C: case 0x4D: if (gPerfOn && gs.frame[addr - 0x4C] != d) { Perf_StateDirty(); } gs.frame[addr - 0x4C] = d; break;
     case 0x4E: case 0x4F: gs.zbuf[addr - 0x4E] = d; break;
     case 0x50: gs.bitbltbuf = d; break;
     case 0x51: gs.trxpos = d; break;
     case 0x52: gs.trxreg = d; break;
     case 0x53: gs.trxdir = d; transfer_begin(); break;
-    case 0x7F: if (sGpu) { GsGpu_Native((int)d); } break; /* not a GS register: the port's marker (gs_marker.c) */
+    case 0x7F: if (gPerfOn) { Perf_StateDirty(); } if (sGpu) { GsGpu_Native((int)d); } break; /* not a GS register: the port's marker (gs_marker.c) */
     default: break;
     }
 }
@@ -955,6 +965,7 @@ void Gs_Gif(const uint8_t *p, uint32_t qwc) {
     static uint32_t loops, reg;     /* loops left, register index within the loop */
     const uint64_t *q = (const uint64_t *)p;
 
+    gGsTouch++;
     while (qwc != 0) {
         uint32_t flg, nreg;
 
@@ -1103,9 +1114,19 @@ static void vif(const uint32_t *w, uint32_t count) {
         case 0x05: GsVu1_SetMode(imm); break;
         case 0x14: case 0x15: case 0x17: { /* (BT3_DRAW_LOG: the time in vertex programs, their draws in it) */
             extern uint64_t gDrawVuNs;
-            uint64_t t0 = now_ns();
+            int timed = gPerfOn || getenv("BT3_DRAW_LOG") != NULL; /* (the clock, 40,000 times a tick on some stages) */
+            uint64_t t0 = timed ? now_ns() : 0;
+            gPerfVuGroup = PERF_VU_NONE;
             GsVu1_Call(cmd == 0x17 ? -1 : (int)imm);
-            gDrawVuNs += now_ns() - t0;
+            if (timed) {
+                t0 = now_ns() - t0;
+                gDrawVuNs += t0;
+            }
+            if (gPerfOn) { /* BT4_PERF_LOG */
+                gPerfVuNs[gPerfVuGroup] += t0;
+                gPerfVuCalls[gPerfVuGroup]++;
+                gPerfVuTotal++;
+            }
             break;
         }
         case 0x20: need = 1; break;
@@ -1353,15 +1374,28 @@ static void *render_thread(void *arg) {
     return NULL;
 }
 
+/* BT4_PERF_LOG: how long the game's thread waited here. */
+static uint64_t now_ns(void);
+static uint64_t perf_now(void) {
+    return gPerfOn ? now_ns() : 0;
+}
+static void perf_waited(int what, uint64_t since) {
+    if (gPerfOn) {
+        gPerfGame[what] += now_ns() - since;
+    }
+}
+
 /* Blocks until the render thread has nothing to do. */
 static void render_wait(void) {
     extern void GsGpu_InterpPreempt(void);
     GsGpu_InterpPreempt();
+    uint64_t p0 = perf_now();
     pthread_mutex_lock(&sLock);
     while (sJob != 0) {
         pthread_cond_wait(&sDone, &sLock);
     }
     pthread_mutex_unlock(&sLock);
+    perf_waited(PG_WAIT_DRAW, p0);
 }
 
 /* At the program's end (atexit), from the game's thread: the list being drawn is finished, then the thread leaves
@@ -1388,11 +1422,13 @@ void Gs_RenderListWait(void) {
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) {
         return;
     }
+    uint64_t p0 = perf_now();
     pthread_mutex_lock(&sLock);
     while (sJob == 2 && !sListDone) {
         pthread_cond_wait(&sDone, &sLock);
     }
     pthread_mutex_unlock(&sLock);
+    perf_waited(PG_WAIT_PAD, p0);
 }
 
 int Gs_RenderThreaded(void) {
@@ -1428,11 +1464,17 @@ void Gs_RenderIdle(void) {
 int Gs_SyncPath(int poll) {
     int busy;
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) return 0;
+#ifdef GS_PERF_H /* (port/tests/custom_content builds this function by itself, without the measuring) */
+    uint64_t p0 = perf_now();
+#endif
     pthread_mutex_lock(&sLock);
     if (!poll) { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
     if (!poll) while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     busy = sJob != 0;
     pthread_mutex_unlock(&sLock);
+#ifdef GS_PERF_H
+    perf_waited(PG_WAIT_DRAW, p0);
+#endif
     return busy;
 }
 
@@ -1442,12 +1484,14 @@ static int render_register(uint32_t addr, uint64_t data) {
     if (!sThreaded) { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) return 0;
     { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
+    uint64_t p0 = perf_now();
     pthread_mutex_lock(&sLock);
     while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     sJobReg = addr; sJobRegData = data; sJob = 4;
     pthread_cond_signal(&sWake);
     while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     pthread_mutex_unlock(&sLock);
+    perf_waited(PG_WAIT_DRAW, p0);
     return 1;
 }
 
@@ -1455,12 +1499,14 @@ static int render_gif(uint32_t addr, uint32_t qwc, int chain) {
     if (!sThreaded) { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) return 0;
     { extern void GsGpu_InterpPreempt(void); GsGpu_InterpPreempt(); }
+    uint64_t p0 = perf_now();
     pthread_mutex_lock(&sLock);
     while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     sJobTadr = addr; sJobGifQwc = qwc; sJobGifChain = chain; sJob = 5;
     pthread_cond_signal(&sWake);
     while (sJob != 0) pthread_cond_wait(&sDone, &sLock);
     pthread_mutex_unlock(&sLock);
+    perf_waited(PG_WAIT_DRAW, p0);
     return 1;
 }
 
@@ -1544,6 +1590,7 @@ static int gs_on(void) {
 
     if (on < 0) {
         on = gs_mode() != NULL;
+        Perf_Init(sStat);
         tables_init();
         gs.prmodecont = 1; /* the GS starts with the attributes in PRIM */
         sDrawFrom = getenv("BT3_GS_FROM") != NULL ? atoi(getenv("BT3_GS_FROM")) : 0;
@@ -1619,6 +1666,8 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         return;
     }
     tChain = now_ns();
+    uint64_t perfSlept = 0;
+    if (gPerfOn) { extern unsigned long long gPortSleptNs; perfSlept = (uint64_t)gPortSleptNs; }
     if (sThreaded) {
         extern void GsGpu_InterpHurry(int on); /* gs_draw.c: the next list is here: the tick's real picture at once */
         GsGpu_InterpHurry(1);
@@ -1634,6 +1683,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
     }
     if (!sThreaded) {
         run_chain(tadr, tte);
+        perf_waited(PG_LIST, tChain);
     }
     /* The frame's work ends here. Time it (BT3_GS_VERBOSE), then keep 30 frames per second. */
     t = now_ns();
@@ -1706,9 +1756,17 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
             race_walk(tadr, 0);
         }
         sFrozenUsed = 0;
+        uint64_t p0 = perf_now();
         walk_chain(tadr, tte, freeze_block);
+        perf_waited(PG_COPY, p0);
+        {
+            extern unsigned long long Port_BlankDueNs(void); /* plat_stub.c */
+            extern void GsGpu_InterpGrid(uint64_t blank);    /* gs_draw.c: by when this tick's pictures have to be done */
+            GsGpu_InterpGrid((uint64_t)Port_BlankDueNs());   /* (the render thread is idle here) */
+        }
         render_post(2, tadr, tte);
     }
+    if (gPerfOn) { Perf_GameTick(perfSlept, sThreaded); }
 }
 
 /* One block of a frame's list into VIF1: its tag's last two words (with TTE) and its data. */
@@ -1718,6 +1776,11 @@ static void chain_block(const uint32_t *tag, const uint32_t *data, uint32_t qwc,
         vif(tag + 2, 2);
     }
     vif(data, qwc * 4);
+    if (gPerfOn) {
+        if (gPerfBlockAt == 0) { gPerfBlockAt = Port_Addr(tag); } /* (not from the copy: run_frozen gives it) */
+        Perf_BlockEnd(tag, qwc);
+        gPerfBlockAt = 0;
+    }
 }
 
 static void chain_end(void);
@@ -1744,7 +1807,8 @@ static void freeze_block(const uint32_t *tag, const uint32_t *data, uint32_t qwc
     }
     o = sFrozen + sFrozenUsed;
     o[0] = qwc;
-    o[1] = (uint32_t)tte;
+    o[1] = tte != 0;
+    if (gPerfOn) { o[1] |= Port_Addr(tag) & ~15u; } /* BT4_PERF_LOG: where the block lies in the game's memory */
     memcpy(o + 2, tag, 16);
     if (qwc != 0) memcpy(o + 6, data, (size_t)qwc * 16);
     sFrozenUsed += need;
@@ -1757,7 +1821,8 @@ static void run_frozen(void) {
     GsGpu_ListStart();
     while (at < sFrozenUsed) {
         const uint32_t *b = sFrozen + at;
-        chain_block(b + 2, b + 6, b[0], (int)b[1]);
+        gPerfBlockAt = b[1] & ~15u;
+        chain_block(b + 2, b + 6, b[0], (int)(b[1] & 1));
         at += 6 + (size_t)b[0] * 4;
     }
     chain_end();
@@ -1841,6 +1906,7 @@ static void chain_end(void) {
     if (sDumpFrame == (int)sFrame) {
         fprintf(stderr, "  pixels: %u outside scissor, %u failed alpha test, %u failed depth test, %u written\n", sPix[0], sPix[1], sPix[2], sPix[3]);
     }
+    if (gPerfOn) { Perf_WalkEnd(); }
     memset(sPix, 0, sizeof(sPix));
     memset(sStat, 0, sizeof(sStat));
     GsVu1_FrameEnd();

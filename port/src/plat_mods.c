@@ -180,6 +180,12 @@ typedef struct Mod {
     float fallFrom[3];         /* fall_from1..3=distance,free: a shot of the 0x19D kind falls from that far above the
                                   opponent, who stands still until it is `free` away */
     float fallFree[3];
+    float fallBreak[3];        /* fall_break1..3=distance[,start]: in the hit sequence of that shot or throw, the animation
+                                  event 0x4000 breaks every breakable stage object that near the opponent, all at once */
+    float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
+    float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
+                                  that tall and that far in front; for others the partner's model goes up or down to their
+                                  hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -861,6 +867,14 @@ static int load_mod(Mod *m, const char *dir, const char *name) {
 }
 
 /* ------------------------------------------------------------------------------------------------- mod.txt */
+/* A number of mod.txt. Not atof(): the host's returns its result in the float unit, which this software-float code does
+   not read (port_libm.h); sscanf leaves it in memory. */
+static float read_number(const char *s) {
+    float f = 0.0f;
+
+    return sscanf(s, "%f", &f) == 1 ? f : 0.0f;
+}
+
 static void read_settings(Mod *m) {
     char path[600], line[256];
     FILE *fp;
@@ -894,7 +908,7 @@ static void read_settings(Mod *m) {
             snprintf(m->partner[line[7] - '1'], 64, "%.63s", v[0] == '@' ? v + 1 : v);
             m->partner[line[7] - '1'][strcspn(m->partner[line[7] - '1'], "|")] = '\0';
         } else if (strncmp(line, "charge_fire_size", 16) == 0 && line[16] >= '1' && line[16] <= '3' && line[17] == '\0') {
-            float f = (float)atof(v);
+            float f = read_number(v);
             m->fireSize[line[16] - '1'] = f > 1.0f ? (f > 30.0f ? 30.0f : f) : 0.0f;
         } else if (strncmp(line, "trans_cut", 9) == 0 && line[9] >= '1' && line[9] <= '4' && line[10] == '\0') {
             float *t = m->transCut[line[9] - '1'];
@@ -903,11 +917,22 @@ static void read_settings(Mod *m) {
                        &t[8], &t[9], &t[10], &t[11], &t[12]) == 13;
         } else if (strncmp(line, "fall_from", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
             const char *c = strchr(v, ',');
-            float f = (float)atof(v), r = c != NULL ? (float)atof(c + 1) : 0.0f;
+            float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
             int n = line[9] - '1';
 
             m->fallFrom[n] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
             m->fallFree[n] = r > 0.0f ? (r > m->fallFrom[n] ? m->fallFrom[n] : r) : 0.0f;
+        } else if (strncmp(line, "fall_break", 10) == 0 && line[10] >= '1' && line[10] <= '3' && line[11] == '\0') {
+            const char *c = strchr(v, ',');
+            float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
+            m->fallBreak[line[10] - '1'] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
+            m->fallBreakStart[line[10] - '1'] = r > 0.0f ? (r > 3000.0f ? 3000.0f : r) : 0.0f;
+        } else if (strncmp(line, "scene_fit", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
+            float *t = m->sceneFit[line[9] - '1'];
+            t[5] = 0.0f;
+            if (sscanf(v, "%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) < 5 || !(t[0] >= 1.0f)) {
+                t[0] = 0.0f;
+            }
         } else if (strncmp(line, "charge_partner", 14) == 0 && line[14] >= '1' && line[14] <= '3' && line[15] == '\0') {
             int n = line[14] - '1';
             char *c;
@@ -1031,6 +1056,15 @@ static void write_settings(const Mod *m) {
         }
         if (m->fallFrom[k] > 0.0f) {
             fprintf(fp, "fall_from%d=%g,%g\n", k + 1, m->fallFrom[k], m->fallFree[k]);
+        }
+        if (m->fallBreakStart[k] > 0.0f) {
+            fprintf(fp, "fall_break%d=%g,%g\n", k + 1, m->fallBreak[k], m->fallBreakStart[k]);
+        } else if (m->fallBreak[k] > 0.0f) {
+            fprintf(fp, "fall_break%d=%g\n", k + 1, m->fallBreak[k]);
+        }
+        if (m->sceneFit[k][0] > 0.0f) {
+            fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
+                    m->sceneFit[k][3], m->sceneFit[k][4], m->sceneFit[k][5]);
         }
     }
     for (k = 0; k < 4; k++) {
@@ -14026,6 +14060,50 @@ int Port_SkinFallFrom(int code, int n, float *from, float *release) {
     return 1;
 }
 
+/* fall_break1..3=: how far from the opponent the explosion of technique n (0..2) breaks the stage (0: it does not).
+   Returned in thousandths, as charge_fire_size. */
+int Port_SkinFallBreak(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->fallBreak[n] > 0.0f ? (int)(m->fallBreak[n] * 1000.0f) : 0;
+}
+
+/* scene_fit1..3=: 1 with the six values of technique n (0..2). */
+int Port_SkinSceneFit(int code, int n, float *fit) {
+    Mod *m;
+    int i;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !(m->sceneFit[n][0] > 0.0f)) {
+        return 0;
+    }
+    for (i = 0; i < 6; i++) {
+        fit[i] = m->sceneFit[n][i];
+    }
+    return 1;
+}
+
+/* Its second value: how far from the attacker the second step of the sequence breaks the stage. */
+int Port_SkinFallBreakStart(int code, int n) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL && m->fallBreakStart[n] > 0.0f ? (int)(m->fallBreakStart[n] * 1000.0f) : 0;
+}
+
 /* The distance of the rush clash's camera for that fighter, per cent of the game's (100 without a partner). */
 int Port_SkinClashCamera(int code) {
     const Mod *m;
@@ -15968,6 +16046,33 @@ int Port_SkinForms(int skin, uint32_t outAddr) {
         sk = mi >= 0 ? skin_of_mod(mi) : -1;
         if (sk >= 0 && sk != skin) {
             out[n++] = sk;
+        }
+    }
+    return n;
+}
+
+/* Every skin a warrior skin can turn into during a battle, "back to base" and the forms of its forms included, the
+   nearest first, itself left out; up to `max`, their count. */
+int Port_SkinReachable(int skin, uint32_t outAddr, int max) {
+    int32_t *out = (int32_t *)(uintptr_t)outAddr;
+    int at, k, i, n = 0;
+
+    ensure();
+    for (at = -1; at < n; at++) {
+        Mod *m = skin_mod(at < 0 ? skin : out[at]);
+
+        for (k = 0; m != NULL && k < 4 && n < max; k++) {
+            int mi = m->trName[k][0] != '\0' ? mod_by_name(m->trName[k]) : -1;
+            int sk = mi >= 0 ? skin_of_mod(mi) : -1;
+
+            if (sk < 0 || sk == skin) {
+                continue;
+            }
+            for (i = 0; i < n && out[i] != sk; i++) {
+            }
+            if (i == n) {
+                out[n++] = sk;
+            }
         }
     }
     return n;
