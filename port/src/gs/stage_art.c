@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #ifdef _WIN32
@@ -56,6 +57,19 @@ static unsigned build(SDL_Surface *source,int preview){
         w64(p+0x60+pixels,0x1000000000008001ull);w64(p+0x68+pixels,0xE);w64(p+0x78+pixels,0x3F);
     }
     SDL_DestroySurface(image);return preview?addr:addr+0x40;
+}
+/* An added map's own PNG for the 3D selector: 512 x 512 RGBA (free it with free), NULL if it has none. */
+unsigned char *Port_StagePixels(int index){
+    char path[600];SDL_PathInfo info;SDL_Surface *png,*rgba,*image;unsigned char *out=NULL;
+    if(index<0||index>=PortStages_Count()||!PortStages_ImagePath(index,path,sizeof(path))||
+       !SDL_GetPathInfo(path,&info)||info.size>8*1024*1024)return NULL;
+    png=SDL_LoadPNG(path);if(!png)return NULL;
+    rgba=png->w<=2048&&png->h<=2048?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):NULL;
+    SDL_DestroySurface(png);if(!rgba)return NULL;
+    image=SDL_ScaleSurface(rgba,512,512,SDL_SCALEMODE_LINEAR);SDL_DestroySurface(rgba);if(!image)return NULL;
+    out=malloc(512*512*4);
+    if(out)for(int y=0;y<512;++y)memcpy(out+y*2048,(const unsigned char*)image->pixels+y*image->pitch,2048);
+    SDL_DestroySurface(image);return out;
 }
 unsigned Port_StageArt(int stage,int kind){
     int index=stage-PORT_STAGE_FIRST;char path[600];SDL_Surface *png,*rgba;SDL_PathInfo info;

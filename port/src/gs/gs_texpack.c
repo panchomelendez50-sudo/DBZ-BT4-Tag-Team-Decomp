@@ -498,6 +498,25 @@ int TexPack_Lookup(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32
     }
 }
 
+int TexPack_FindArt(const uint8_t *blocks, uint32_t w, uint32_t h, const uint32_t clut[256]) {
+    uint32_t lo = 255, hi = 0, i, wl = 0, hl = 0, bits;
+    uint64_t tex;
+    int id;
+    if (sCount == 0 || !sStaticOn) {
+        return -1;
+    }
+    for (i = 0; i < w * h; i++) {
+        if (blocks[i] < lo) { lo = blocks[i]; }
+        if (blocks[i] > hi) { hi = blocks[i]; }
+    }
+    while ((1u << wl) < w) { wl++; }
+    while ((1u << hl) < h) { hl++; }
+    bits = 0x13 | wl << 6 | hl << 10 | 1u << 14;
+    tex = XXH3_64bits(blocks, w * h);
+    id = find_image(tex, XXH3_64bits(&clut[lo], (hi - lo + 1) * 4), bits, 1);
+    return id >= 0 ? id : find_image(tex, XXH3_64bits(clut, 1024), bits, 1);
+}
+
 /* A PNG: decoded by SDL, and its smaller copies (mip levels) made here, each the average of 2 x 2 pixels of the one
    before. */
 static int load_png(const char *path,const void *source,size_t size,TexPackImage *img) {

@@ -99,7 +99,49 @@ extern "C" int Port_PortraitRGBA(const char*,unsigned char*);
 static const unsigned kStageArt=5504;
 static unsigned char arenaStageRaw[99][kStageArt];
 static unsigned arenaStageSerial;
-static struct {SDL_GPUTexture *tex;unsigned serial;} arenaStageTex[99];
+static struct {SDL_GPUTexture *tex,*hd;unsigned serial;int state,pack;} arenaStageTex[99]; // state: 0 HD not looked for, 1 being read, 2 settled
+static struct {SDL_GPUTexture *tex;bool tried;} arenaAddedTex[99];
+extern "C" {
+#include "gs_texpack.h"
+unsigned char *Port_StagePixels(int index);
+}
+// The colours of a replacement's first level (the ovals are cut out by the drawing: its alpha is not needed).
+static unsigned char *arenaUnpack(const TexPackImage &img){
+    const unsigned w=img.w,h=img.h;
+    if(!w||!h||w>1024||h>1024)return nullptr;
+    auto out=(unsigned char*)malloc((size_t)w*h*4);
+    if(!out)return nullptr;
+    if(!img.format)memcpy(out,img.data[0],(size_t)w*h*4);
+    else for(unsigned by=0,n=0;by<h;by+=4)for(unsigned bx=0;bx<w;bx+=4,n++){
+        const unsigned char *b=img.data[0]+(img.format==1?n*8:n*16+8);
+        const unsigned c0=b[0]|b[1]<<8,c1=b[2]|b[3]<<8;
+        int c[4][3];
+        for(int k=0;k<2;k++){
+            const unsigned v=k?c1:c0;
+            c[k][0]=(v>>11)*255/31;c[k][1]=((v>>5)&63)*255/63;c[k][2]=(v&31)*255/31;
+        }
+        const bool four=img.format!=1||c0>c1;
+        for(int k=0;k<3;k++){
+            c[2][k]=four?(2*c[0][k]+c[1][k])/3:(c[0][k]+c[1][k])/2;
+            c[3][k]=four?(c[0][k]+2*c[1][k])/3:0;
+        }
+        for(unsigned y=0;y<4&&by+y<h;y++)for(unsigned x=0;x<4&&bx+x<w;x++){
+            auto q=out+4*((by+y)*w+bx+x);const int *v=c[(b[4+y]>>(2*x))&3];
+            q[0]=v[0];q[1]=v[1];q[2]=v[2];
+        }
+    }
+    for(size_t i=0;i<(size_t)w*h;i++)out[4*i+3]=255;
+    return out;
+}
+static SDL_GPUTexture *arenaAddedArt(int index){
+    if((unsigned)index>=99)return nullptr;
+    auto &t=arenaAddedTex[index];
+    if(!t.tried){
+        t.tried=true;arenaLoaded=true;
+        if(auto px=Port_StagePixels(index))t.tex=Ui_Texture(px,512,512);
+    }
+    return t.tex;
+}
 extern "C" void Arena_CacheStageArt(const void *pack){
     if(!pack)return;
     std::lock_guard<std::mutex> lock(arenaMutex);
@@ -116,8 +158,29 @@ extern "C" void Arena_CacheStageArt(const void *pack){
 static SDL_GPUTexture *arenaStageArt(int id){
     if((unsigned)id>=99)return nullptr;
     auto &t=arenaStageTex[id];
-    if(t.tex)return t.tex;
+    if(t.hd)return t.hd;
     std::lock_guard<std::mutex> lock(arenaMutex);
+    // The texture pack's picture of the map. It is read in the background: the disc's own one is shown until then.
+    if(arenaStageSerial&&t.state<2){
+        if(!t.state){
+            unsigned char blocks[4096];unsigned clut[256];
+            const unsigned char *data=arenaStageRaw[id]+0xC0,*pal=arenaStageRaw[id]+0x1140;
+            for(int b=0;b<16;b++)for(int y=0;y<8;y++)for(int x=0;x<8;x++)
+                memcpy(blocks+b*256+((y>>1)*16+(x>>1)*4+(y&1)*2+(x&1))*4,data+((b/4)*8+y)*128+(b%4)*32+x*4,4);
+            for(int k=0;k<256;k++)memcpy(clut+k,pal+4*((k&0xE7)|((k&8)<<1)|((k&16)>>1)),4);
+            t.pack=TexPack_FindArt(blocks,64,64,clut);
+            t.state=t.pack<0?2:1;
+        }
+        if(t.state==1){
+            TexPackImage img;
+            const int got=TexPack_Get(t.pack,&img);
+            if(got)t.state=2;
+            if(got>0)if(auto px=arenaUnpack(img))t.hd=Ui_Texture(px,img.w,img.h);
+            arenaLoaded=true;
+            if(t.hd)return t.hd;
+        }
+    }
+    if(t.tex)return t.tex;
     if(!arenaStageSerial||t.serial==arenaStageSerial)return nullptr;
     t.serial=arenaStageSerial;
     auto out=(unsigned char*)malloc(64*64*4);
@@ -136,7 +199,8 @@ static SDL_GPUTexture *arenaStageArt(int id){
 static void arenaClear(){
     if(!arenaLoaded)return;
     for(auto &v:arenaZw){if(v.tex)Ui_TextureFree(v.tex);v={};}
-    for(auto &t:arenaStageTex){if(t.tex)Ui_TextureFree(t.tex);t={};}
+    for(auto &t:arenaStageTex){if(t.tex)Ui_TextureFree(t.tex);if(t.hd)Ui_TextureFree(t.hd);t={};}
+    for(auto &t:arenaAddedTex){if(t.tex)Ui_TextureFree(t.tex);t={};}
     for(auto &h:heroes){if(h.tex)Ui_TextureFree(h.tex);h={};}
     for(auto &ic:arenaIcons){if(ic.tex)Ui_TextureFree(ic.tex);ic={};}
     for(auto &m:arenaModIcons){if(m.icon.tex)Ui_TextureFree(m.icon.tex);m={};}

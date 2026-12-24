@@ -25,6 +25,9 @@ int TexPack_ExtraFolder(void); /* 1 if that folder is there */
    and strays over 0x80 in places, so the renderer keeps it at or below the original's largest value. */
 int TexPack_Lookup(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32_t th, uint32_t tcc, uint32_t cbp, uint32_t cpsm,
                    uint32_t *maxAlpha);
+/* The replacement for an 8-bit w x h picture that is not in GS memory: its blocks as they would lie there, and its
+   palette in index order. -1 if the pack has none (or is off). */
+int TexPack_FindArt(const uint8_t *blocks, uint32_t w, uint32_t h, const uint32_t clut[256]);
 const char *TexPack_Path(int id);
 void TexPack_SetStatic(int on); /* the texture pack setting (Z Warriors' HD pictures are used either way) */
 int TexPack_IsHd(int id);

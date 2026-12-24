@@ -210,15 +210,16 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             dl->AddEllipseFilled(c,{rx+ring,ry+ring},hot?cursor:IM_COL32(232,251,255,255),0,48);
             dl->AddEllipseFilled(c,{rx,ry},IM_COL32(76,151,207,255),0,48);
             int icon=id>=0&&id<99&&Bt4_StageLabel(id)?id:id>=99&&id<99+PortStages_Count()?-1:36;
-            if(auto tex=arenaStageArt(icon)){
-                // Only the inside of the picture: it has a white edge of its own.
+            const bool added=icon<0;
+            if(auto tex=added?arenaAddedArt(id-99):arenaStageArt(icon)){
+                // Only the inside of the disc's picture: it has a ragged edge of its own.
                 ImVec2 v[48];
                 for(int k=0;k<48;k++){float t=k*6.2831853f/48;v[k]={cosf(t),sinf(t)};}
                 dl->PushTexture(ImTextureRef((ImTextureID)(intptr_t)tex));
                 dl->PrimReserve(46*3,48);
                 const unsigned at=dl->_VtxCurrentIdx;
                 for(int k=0;k<46;k++){dl->PrimWriteIdx((ImDrawIdx)at);dl->PrimWriteIdx((ImDrawIdx)(at+k+1));dl->PrimWriteIdx((ImDrawIdx)(at+k+2));}
-                for(auto &q:v)dl->PrimWriteVtx({c.x+q.x*(rx-1.5f*u),c.y+q.y*(ry-1.5f*u)},{.5f+.455f*q.x,.5f+.395f*q.y},IM_COL32_WHITE);
+                for(auto &q:v)dl->PrimWriteVtx({c.x+q.x*(rx-1.5f*u),c.y+q.y*(ry-1.5f*u)},added?ImVec2(.5f+.49f*q.x,.5f+.49f*q.y):ImVec2(.504f+.455f*q.x,.488f+.395f*q.y),IM_COL32_WHITE);
                 dl->PopTexture();
             }
             dl->AddEllipse(c,{rx-.5f*u,ry-.5f*u},IM_COL32(40,89,159,255),0,48,2.5f*u);

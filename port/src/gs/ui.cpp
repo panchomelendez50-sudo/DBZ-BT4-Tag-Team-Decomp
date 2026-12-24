@@ -4835,6 +4835,7 @@ static bool frame_build(void) {
     int arenaFrame[56]; ArenaPairFrame pairFrame;
     bool arenaVisible=sReady && arenaRead(arenaFrame,&pairFrame);
     modernMouse=arenaVisible;
+    if(arenaVisible)nameOn=songOn=overlay=false; // the 3D selector writes the added maps' and songs' names itself
     if(!arenaVisible && sReady){arenaClear();modernControls(false);}
     bool mods = sReady && Mods_HudActive() && !PortHud_Hidden();
     EmoteWheelView wheels[2] = {};
