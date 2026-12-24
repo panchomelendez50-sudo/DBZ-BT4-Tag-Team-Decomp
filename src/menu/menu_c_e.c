@@ -2480,10 +2480,22 @@ void CharSel_Input(s32 *running) {
         #ifdef PORT
 extern int Port_NetSession(void);
 #define R6_SETS (Port_NetSession() || Port_Setting("arena_select",0))
+/* The 3D selector picks the capsule set (up/down) and the costume (left/right) in one step. Never in a session: the
+   other player's game goes through the two steps. */
+#define R6_MERGED (!Port_NetSession() && Port_Setting("arena_select",0))
 #else
 #define R6_SETS 0
 #endif
             case CHARSEL_ST_ITEMSET:
+#ifdef PORT
+            if (R6_MERGED && !(gPad[i].gamePressed & 0x400)) {
+                Flash_GotoLabel(CS_PLATE, "fl_color_in", 1);
+                CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_ok");
+                CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_COLOR_PLATE, "fl_on_start");
+                CS_SIDE->state = CHARSEL_ST_COLOR;
+                break;
+            }
+#endif
             if (gPad[i].gameRepeat & (R6_SETS ? 9 : 8)) {
                 CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
                 CS_SIDE->customPlate--;
@@ -2535,6 +2547,9 @@ extern int Port_NetSession(void);
                     CS_SIDE->state = CHARSEL_ST_COLOR;
                     Snd_PlaySe(1, 1);
                 } else if (gPad[i].gamePressed & 0x400) {
+#ifdef PORT
+                charsel_set_back:
+#endif
                     Flash_GotoLabel(CS_PLATE, "fl_custom_cansel", 1);
                     CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
 #ifdef PORT
@@ -2586,6 +2601,32 @@ extern int Port_NetSession(void);
 #ifdef PORT
             if((gPad[i].gamePressed & 0x800) && (unsigned)CS_N<2 ){
                 outfitDamage[CS_N]^=1; Snd_PlaySe(1,0);break;
+            }
+            if (R6_MERGED && (gPad[i].gameRepeat & 0xC) && !(gPad[i].gameRepeat & 3) && gCharSel->customRows[CS_N] > 1) {
+                s32 rows = gCharSel->customRows[CS_N];
+
+                CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
+                CS_SIDE->customPlate = (CS_SIDE->customPlate + ((gPad[i].gameRepeat & 8) ? rows - 1 : 1)) % rows;
+                CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_ok");
+                Snd_PlaySe(1, 0);
+                break;
+            }
+            if (R6_MERGED && (gPad[i].gamePressed & PADG_CIRCLE)) { /* look at the item set */
+                if (CS_SIDE->customPlate <= 0 || CS_CELL.id == MCHR_RANDOM || sZwRandom[CS_N]) {
+                    break;
+                }
+                if (CS_CELL.id == MCHR_CUSTOM) {
+                    ItemPanel_SetChara(CS_N, CS_SIDE->chara, CS_SIDE->customCol + CS_SIDE->customRow * 7, 0, 1);
+                } else {
+                    extern void Port_SetPanelSkin(int side, int code);
+
+                    Port_SetPanelSkin(CS_N, gPortSelSkin[CS_N]);
+                    ItemPanel_SetChara(CS_N, CS_SIDE->chara, CS_SIDE->col + CS_SIDE->row * 7, CS_SIDE->customPlate - 1, 0);
+                }
+                ItemPanel_Show(CS_N);
+                CS_SIDE->flags |= CHARSEL_SIDE_ITEMS;
+                CS_SIDE->state = CHARSEL_ST_ITEMS;
+                break;
             }
 #endif
             if (gPad[i].gameRepeat & 1) {
@@ -2739,6 +2780,11 @@ extern int Port_NetSession(void);
                 CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_COLOR_PLATE, "fl_off_start");
                 CharSel_ClipGoto(CS_N + 3, CS_N, CHARSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
                 CS_SIDE->state = CHARSEL_ST_ITEMSET;
+#ifdef PORT
+                if (R6_MERGED) {
+                    goto charsel_set_back; /* (one step: back to the fighters) */
+                }
+#endif
                 Snd_PlaySe(1, 2);
             }
             break;

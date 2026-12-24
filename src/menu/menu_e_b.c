@@ -1228,7 +1228,7 @@ static int ModernTeamFrame(void){
         int ids[TS_CELL_MAX];
         for(j=0;j<total;j++)ids[j]=gTeamSel->cells[i][j].id;
         ArenaVisibleCells(a,ids,total,idx);
-        a[0]=1;a[1]=i;a[3]=st==TEAMSEL_ST_DONE?7:st;a[7]=m->plate;
+        a[0]=1;a[1]=i;a[3]=st==TEAMSEL_ST_DONE?7:st;a[7]=m->plate;f->merged=!Port_NetSession();
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
         if(st==TEAMSEL_ST_GRID && c->id>=TS_RANDOM&&c->id<=TS_CUSTOM){f->tile=2+c->id-TS_RANDOM;continue;}
         int id=st==TEAMSEL_ST_DONE||st==TEAMSEL_ST_TEAM?m->chara:side->chara;
@@ -2351,10 +2351,23 @@ f32 TeamSel_Input(s32 *result) {
             #ifdef PORT
 extern int Port_NetSession(void);
 #define R6_SETS (Port_NetSession() || Port_Setting("arena_select",0))
+/* The 3D selector picks the capsule set (up/down) and the costume (left/right) in one step. Never in a session: the
+   other player's game goes through the two steps. */
+#undef R6_MERGED
+#define R6_MERGED (!Port_NetSession() && Port_Setting("arena_select",0))
 #else
 #define R6_SETS 0
 #endif
             case TEAMSEL_ST_PLATE:
+#ifdef PORT
+                if (R6_MERGED && !(gPad[i].gamePressed & 0x400)) {
+                    Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_color_in", 1);
+                    TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_ok");
+                    TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
+                    CUR_SIDE->state = TEAMSEL_ST_COLOR;
+                    break;
+                }
+#endif
                 if (gPad[i].gameRepeat & (R6_SETS ? 9 : 8)) {
                     if (gTeamSel->plateCount[CUR_N] < 2) {
                         continue;
@@ -2414,6 +2427,9 @@ extern int Port_NetSession(void);
                     CUR_SIDE->state = TEAMSEL_ST_COLOR;
                     Snd_PlaySe(1, 1);
                 } else if (gPad[i].gamePressed & 0x400) {
+#ifdef PORT
+                teamsel_set_back:
+#endif
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_custom_cansel", 1);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
                     #ifdef PORT
@@ -2463,6 +2479,34 @@ extern int Port_NetSession(void);
 #ifdef PORT
                 if((gPad[i].gamePressed & 0x800) && (unsigned)CUR_N<2 && (unsigned)CUR_SIDE->cur<5 ){
                     teamDamage[CUR_N][CUR_SIDE->cur]^=1; Snd_PlaySe(1,0);break;
+                }
+                if (R6_MERGED && (gPad[i].gameRepeat & 0xC) && !(gPad[i].gameRepeat & 3) && gTeamSel->plateCount[CUR_N] > 1) {
+                    s32 rows = gTeamSel->plateCount[CUR_N];
+
+                    TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
+                    CUR_MEMBER.plate = (CUR_MEMBER.plate + ((gPad[i].gameRepeat & 8) ? rows - 1 : 1)) % rows;
+                    TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_ok");
+                    Snd_PlaySe(1, 0);
+                    break;
+                }
+                if (R6_MERGED && (gPad[i].gamePressed & PADG_CIRCLE)) { /* look at the item set */
+                    if (CUR_MEMBER.plate <= 0 || CUR_CELL.id == TS_RANDOM || sZwRandom[CUR_N]) {
+                        break;
+                    }
+                    if (CUR_CELL.id == TS_CUSTOM) {
+                        ItemPanel_SetChara(CUR_N, CUR_SIDE->chara, CUR_MEMBER.customCol + CUR_MEMBER.customRow * TS_COLS, 0, 1);
+                    } else {
+                        extern void Port_SetPanelSkin(int side, int code);
+
+                        Port_SetPanelSkin(CUR_N, sZwSel[CUR_N] >= 0 ? PORT_SKIN_CODE(sZwSel[CUR_N], 0) : 0);
+                        ItemPanel_SetChara(CUR_N, CUR_SIDE->chara,
+                                           sZwSel[CUR_N] >= 0 ? PortZw_TeamPreset(CUR_N) : CUR_MEMBER.row * TS_COLS + CUR_MEMBER.col,
+                                           CUR_MEMBER.plate - 1, 0);
+                    }
+                    ItemPanel_Show(CUR_N);
+                    CUR_SIDE->flags |= TEAMSEL_SIDE_PANEL;
+                    CUR_SIDE->state = TEAMSEL_ST_PANEL;
+                    break;
                 }
 #endif
                 if (gPad[i].gameRepeat & 1) {
@@ -2617,6 +2661,11 @@ extern int Port_NetSession(void);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_off_start");
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
                     CUR_SIDE->state = TEAMSEL_ST_PLATE;
+#ifdef PORT
+                    if (R6_MERGED) {
+                        goto teamsel_set_back; /* (one step: back to the fighters) */
+                    }
+#endif
                     Snd_PlaySe(1, 2);
                 }
                 break;

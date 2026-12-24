@@ -33,7 +33,7 @@ static int Arena_ReadSide(int side,ArenaSideFrame *out) {
     a[0]=1;a[1]=side;a[2]=-1;a[4]=-1;
     for(i=0;i<35;i++) a[18+i]=MCHR_EMPTY;
     if(!s || !gCharSel->cells[side] || count>MCHR_CELL_MAX)return 0;
-    a[3]=s->state;
+    a[3]=s->state;out->merged=!Port_NetSession();
     idx=Arena_Index(s->row,s->col,count);
     if(idx<0)return 0;
     cell=&gCharSel->cells[side][idx];
