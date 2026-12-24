@@ -507,12 +507,14 @@ static int hle_program0(void) {
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
     int layer;
+    extern void GsGpu_Vu0Pair(int on); /* gs_draw.c */
 
     memcpy(tag, &vu.mem[(top + 3) * 16], 16);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 5 + count * 3 > 1024) {
         return 0;
     }
+    GsGpu_Vu0Pair(1);
     for (layer = 0; layer < 2; layer++) {
         memcpy(pkt, &vu.mem[top * 16], 16);
         memcpy(pkt + 16, &vu.mem[(top + 1 + (uint32_t)layer) * 16], 16);
@@ -521,6 +523,7 @@ static int hle_program0(void) {
         Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF); /* PRIM from the tag */
         GsGpu_DrawVu0(layer, (int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 5) * 16], count, (const float *)vu.mem);
     }
+    GsGpu_Vu0Pair(0);
     sStatKicks++;
     return 1;
 }

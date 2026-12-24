@@ -2732,6 +2732,93 @@ int GsGpu_DrawVu4Again(int ctx, const float *vertices, uint32_t count, const flo
     return 1;
 }
 
+/* A fighter's strips joined. The program draws each strip in two layers (texture, shading; a third with the rim
+   light), so two strips of the same part and material never came one after the other and each was three draw calls:
+   a fighter imported with short strips (measured: 1489 of them, three triangles each, in 260 runs of the same part
+   and material) made 12,500 draw calls a tick in split screen, too many for an in-between picture. A strip with the
+   state, texture and constants of the one before, both layers, goes into that one's draw calls: the layers share
+   their triangles, so all of them grow by the same range. Every triangle is still drawn, in the same order within
+   its layer. What the order between the layers could change is a triangle that lies exactly on another of the run
+   (it would be shaded twice): such a strip starts a run of its own. BT4_FIGHTER_JOIN=0: every strip by itself. */
+#define JOIN_TRIS 512 /* the triangles of a run, at most */
+static struct {
+    uint32_t at, end;      /* the run's draw calls: [at, end); end 0: no run */
+    unsigned frame;
+    int stage;             /* within a strip: 1 = its first layer was recorded at `at`, 2 = it waits in `held` */
+    const float *vertices; /* the strip */
+    uint32_t count;
+    GsDraw held;
+    Vu0Uniform heldU;
+    uint32_t tris, gen;
+    struct { uint32_t gen, tri; } seen[JOIN_TRIS * 2];
+} sJoin;
+static int sJoinPair; /* the two layers of one strip are coming (GsGpu_Vu0Pair) */
+
+/* The strip's triangles into the run's set. 0: one of them is there already, or there is no more room. */
+static int join_tris(const float *vertices, uint32_t count) {
+    uint32_t i, h[3] = {0, 0, 0};
+
+    if (sJoin.tris + count > JOIN_TRIS) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        const uint32_t *w = (const uint32_t *)&vertices[i * 12];
+        uint32_t v = ((w[0] * 2654435761u ^ w[1]) * 2246822519u ^ w[2]) * 3266489917u, tri, at;
+        h[i % 3] = v ^ v >> 15;
+        if (i < 2 || h[0] == h[1] || h[1] == h[2] || h[0] == h[2]) { /* (one without a surface only joins two others) */
+            continue;
+        }
+        tri = (h[0] + h[1] + h[2]) * 2654435761u; /* (the same for the three corners in any order) */
+        for (at = tri >> 22; sJoin.seen[at].gen == sJoin.gen; at = (at + 1) % (JOIN_TRIS * 2)) {
+            if (sJoin.seen[at].tri == tri) {
+                return 0;
+            }
+        }
+        sJoin.seen[at].gen = sJoin.gen;
+        sJoin.seen[at].tri = tri;
+        sJoin.tris++;
+    }
+    return 1;
+}
+
+static void join_start(void) { /* a run begins with the draw just recorded */
+    sJoin.at = gsDrawCount - 1;
+    sJoin.end = 0;
+    sJoin.frame = gGsFrame;
+    sJoin.stage = 1;
+    sJoin.tris = 0;
+    sJoin.gen++;
+    if (!join_tris(sJoin.vertices, sJoin.count)) { /* (it lies on itself: nothing is added to it) */
+        sJoin.tris = JOIN_TRIS;
+    }
+}
+
+static void join_release(void) { /* the first layer that waited is recorded by itself after all */
+    sJoin.stage = 0;
+    if (gsDrawCount == MAX_DRAWS || gsVuUniCount == MAX_VU_UNIFORMS) {
+        return;
+    }
+    sJoin.held.uniform = (int)gsVuUniCount;
+    gsVuUni[gsVuUniCount++] = sJoin.heldU;
+    gsDraws[gsDrawCount++] = sJoin.held;
+    join_start();
+}
+
+void GsGpu_Vu0Pair(int on) { /* gs_vu1.c hle_program0: 1 before the two layers of a strip, 0 after them */
+    static int join = -1;
+    if (join < 0) {
+        join = getenv("BT4_FIGHTER_JOIN") == NULL || atoi(getenv("BT4_FIGHTER_JOIN")) != 0;
+    }
+    if (!on && sJoin.stage != 0) { /* (the second layer did not come) */
+        if (sJoin.stage == 2) {
+            join_release();
+        }
+        sJoin.stage = 0;
+        sJoin.end = 0;
+    }
+    sJoinPair = on && join;
+}
+
 /* Vertex program 0 as a shader: one strip of the fighters' models (see shaders/vu0.vert and gs_vu1.c). The strip
    becomes a triangle list of the program's own 48-byte vertices; the constants go into a uniform block. */
 void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, const float *consts) {
@@ -2742,6 +2829,7 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     GsDraw d, *last;
     float us, vs;
     uint32_t i, k;
+    int pair = sJoinPair && layer <= 1, shared = 0;
 
     gPerfVuGroup = layer == 2 ? PERF_VU_SHADOW : layer == 3 || layer == 4 ? PERF_VU_EFFECT : PERF_VU_FIGHTER;
     PERF_VIEW(ctx);
@@ -2760,7 +2848,6 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
            draw run, which a single snapshot of the alpha buffer cannot see. */
         d.pipeline = pipeline_get(ctx, 0, 1, 1);
     }
-    date_snapshot(&d);
     memcpy(u.boneA, &consts[0], 64);
     memcpy(u.boneB, &consts[16], 64);
     memcpy(u.pivotA, &consts[32], 16);
@@ -2776,6 +2863,47 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     u.misc[3] = (float)layer;
     u.light2[0] = consts[41]; u.light2[1] = consts[45]; u.light2[2] = consts[49]; u.light2[3] = consts[53];
     d.vu = 1;
+    u.target[0] = u.target[1] = u.target[2] = u.target[3] = 0.0f;
+    u.target[0] = lowres_now(d.target) ? (float)SCALE : 1.0f; /* (a work buffer at the PS2's resolution: target_lowres) */
+    pair = pair && d.misc[1] == 0.0f;
+    if (layer == 0) {
+        sJoin.vertices = vertices;
+        sJoin.count = count;
+        sJoin.stage = 0;
+        if (pair && sJoin.end != 0 && sJoin.end == gsDrawCount && sJoin.frame == gGsFrame &&
+            gsDraws[sJoin.at].first + gsDraws[sJoin.at].count == gsVuIdxCount && gsDraws[sJoin.at].object == sPresentationObject &&
+            same_state(&gsDraws[sJoin.at], &d) && memcmp(&gsVuUni[gsDraws[sJoin.at].uniform], &u, sizeof(u)) == 0 &&
+            join_tris(vertices, count)) {
+            sJoin.stage = 2; /* (whether it joins the run, the other layer has to say as well) */
+        }
+    } else if (sJoin.stage != 0) {
+        int same = pair && layer == 1 && vertices == sJoin.vertices && count == sJoin.count;
+        if (sJoin.stage == 2) {
+            if (same && same_state(&gsDraws[sJoin.at + 1], &d) && memcmp(&gsVuUni[gsDraws[sJoin.at + 1].uniform], &u, sizeof(u)) == 0) {
+                for (i = sJoin.at; i < sJoin.end; i++) {
+                    gsDraws[i].count += sJoin.held.count;
+                }
+                gsTargets[d.target].draws++;
+                sJoin.stage = 0;
+                return;
+            }
+            join_release();
+        }
+        shared = same && sJoin.stage == 1 && gsDrawCount == sJoin.at + 1;
+        if (!shared) {
+            sJoin.stage = 0;
+            sJoin.end = 0;
+        }
+        if (gsDrawCount == MAX_DRAWS || gsVuUniCount == MAX_VU_UNIFORMS) {
+            return;
+        }
+    }
+    date_snapshot(&d);
+    if (shared) { /* the same triangles as the layer before */
+        d.first = gsDraws[sJoin.at].first;
+        d.count = gsDraws[sJoin.at].count;
+        goto stored;
+    }
     d.first = gsVuIdxCount;
     for (i = 0; i + 2 < count; i++) { /* strip -> triangles */
         if (layer == 4) { /* debris: a flagged vertex does not complete a triangle */
@@ -2792,9 +2920,15 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     d.count = gsVuIdxCount - d.first;
     memcpy(&gsVuVerts[gsVuVertCount * 12], vertices, count * 48);
     gsVuVertCount += count;
+stored:
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
-    u.target[0] = lowres_now(d.target) ? (float)SCALE : 1.0f; /* (a work buffer at the PS2's resolution: target_lowres) */
+    if (sJoin.stage == 2) { /* (only the first layer gets here with it) */
+        d.object = sPresentationObject;
+        sJoin.held = d;
+        sJoin.heldU = u;
+        return;
+    }
     last = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
     if (last != NULL && same_state(last, &d) && memcmp(&gsVuUni[last->uniform], &u, sizeof(u)) == 0) {
         last->count += d.count;
@@ -2804,6 +2938,12 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     gsVuUni[gsVuUniCount++] = u;
     d.object=sPresentationObject;
     gsDraws[gsDrawCount++] = d;
+    if (pair && layer == 0) {
+        join_start();
+    } else if (shared) {
+        sJoin.stage = 0;
+        sJoin.end = gsDrawCount;
+    }
     /* A script mod's rim light (bt3.look): after a fighter's shading layer, in the picture itself, the same triangles
        again (layer 6 of shaders/vu0.vert): light added along the edges of the silhouette, more on the side facing
        the light, nothing written to depth. */
@@ -2831,6 +2971,9 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
         r.uniform = (int)gsVuUniCount;
         gsVuUni[gsVuUniCount++] = u;
         gsDraws[gsDrawCount++] = r;
+        if (shared) {
+            sJoin.end = gsDrawCount;
+        }
     }
 }
 
