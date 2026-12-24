@@ -2930,20 +2930,48 @@ static void modernOptions() {
         static const int ids[]={-1,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,39,40,41,42,44,45,46,47,48,50,51,52,56,57,58,59,60,61,65,66,67,68,70,72,73,75,76,78,79,80};
         int stage=Port_Setting("arena_stage",0);
         auto mapLabel=[](int id,char *out){
-            const char *name=id<0?profile_label("Original","Original","Original"):
-                id==0?profile_label("Grassland","Pradera","Pradaria"):
-                id==25?profile_label("Night","Noche","Noite"):nullptr;
-            if(id<0)snprintf(out,80,"%s",name);
-            else snprintf(out,80,"%02d  %s",id,name?name:"");
+            const char *name=id<0?profile_label("Original","Original","Original"):Bt4_StageLabel(id);
+            if(name)snprintf(out,80,"%s",name);
+            else snprintf(out,80,"%02d",id);
         };
+        // By name, an accented capital with its letter; "Original" stays first.
+        static int order[IM_ARRAYSIZE(ids)];
+        if(!order[1]&&!order[2]){
+            auto before=[](int a,int b){
+                const unsigned char *x=(const unsigned char*)Bt4_StageLabel(a),*y=(const unsigned char*)Bt4_StageLabel(b);
+                if(!x||!y)return x?true:y?false:a<b;
+                auto letter=[](const unsigned char *&s)->int{
+                    int c=*s;
+                    if(!c)return 0;
+                    ++s;
+                    if(c==0xC3&&*s){
+                        c=*s++|0x20;
+                        return c==0xA1?'a':c==0xA9?'e':c==0xAD?'i':c==0xB3?'o':c==0xBA?'u':c==0xB1?'n':c;
+                    }
+                    return c>='A'&&c<='Z'?c+32:c;
+                };
+                for(;;){
+                    int c=letter(x),d=letter(y);
+                    if(c!=d)return c<d;
+                    if(!c)return a<b;
+                }
+            };
+            for(int i=0;i<IM_ARRAYSIZE(ids);i++){
+                int j=i;
+                for(;j>1&&before(ids[i],order[j-1]);j--)order[j]=order[j-1];
+                order[j]=ids[i];
+            }
+        }
         char preview[80];mapLabel(stage,preview);
         if(ImGui::BeginCombo(profile_label("3D stage","Escenario 3D","Cenário 3D"),preview)){
-            for(int id:ids){
+            for(int id:order){
+                ImGui::PushID(id);
                 char option[80];mapLabel(id,option);
                 if(ImGui::Selectable(option,id==stage)){
                     Port_SettingSave("arena_stage",id);Port_SettingsWrite();
                 }
                 if(id==stage)ImGui::SetItemDefaultFocus();
+                ImGui::PopID();
             }
             ImGui::EndCombo();
         }

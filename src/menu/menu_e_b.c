@@ -856,6 +856,9 @@ void TeamSel_Init(s32 section) {
         Res_RelocateOffsets(&res, res, res);
     }
     gTeamSel->stagePack = (u32 *)MPACK_AT(gTeamSel->res, 46);
+#ifdef PORT
+    { extern void Arena_CacheStageArt(const void *); Arena_CacheStageArt(gTeamSel->stagePack); }
+#endif
     for (i = 0; i < 99; i++) {
         res = (MTexRes *)MPACK_AT(gTeamSel->stagePack, i + 1);
         Res_RelocateOffsets(&res, res, res);

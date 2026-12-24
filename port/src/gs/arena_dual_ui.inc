@@ -53,133 +53,8 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
     };
     dl->AddRectFilledMultiColor(screen(0,0),screen(1440,155),0xd4100b09,0xd4100b09,0,0);
-    const ImU32 floor=pair.map.visible?0xff120e09:IM_COL32(11,58,82,255);
+    const ImU32 floor=IM_COL32(11,58,82,pair.map.visible?150:255);
     dl->AddRectFilledMultiColor(screen(0,406),screen(1440,810),floor&0xffffff,floor&0xffffff,floor,floor);
-    if(pair.map.visible){
-        const auto &m=pair.map;
-        auto text=[&](float x,float y,float width,float size,ImU32 c,const char *s){
-            float w=font->CalcTextSizeA(size*u,FLT_MAX,0,s).x;
-            float z=w>width*ux?size*u*width*ux/w:size*u;
-            auto a=p(x,y);a.y+=(size*uy-z)*.5f;
-            dl->AddText(font,z,ImVec2(a.x+u,a.y+2*u),0xab000000,s);
-            dl->AddText(font,z,a,c,s);
-        };
-        auto stage=[&](int id)->const char*{
-            if(id==35)return tr("Aleatorio","Random","Aleatório");
-            if(auto s=Bt4_StageLabel(id))return s;
-            if(id>=99 && id<99+PortStages_Count())return PortStages_Name(id-99);
-            return tr("Bloqueado","Locked","Bloqueado");
-        };
-        auto track=[&](int id)->const char*{
-            if(id==24)return tr("Aleatorio","Random","Aleatório");
-            if(auto s=Bt4_TrackLabel(id))return s;
-            if(id>=256 && id<256+PortSongs_Count())return PortSongs_Name(id-256);
-            return tr("Bloqueado","Locked","Bloqueado");
-        };
-        bool songs=m.focus==2;
-        constexpr ImU32 navy=IM_COL32(14,16,38,249),yellow=IM_COL32(255,201,37,255),red=IM_COL32(204,52,13,255);
-        auto ease=[](int ticks,int span){float t=ImClamp(ticks/(float)span,0.f,1.f);return (1-t)*(1-t)*(1-t);};
-        float enter=ease(m.clock,14),pop=ease(m.focusAge,9);
-        int fade=m.ready?int(255*ease(m.age,10)):255;
-        dl->AddRectFilled(screen(0,0),screen(1440,810),IM_COL32(10,22,46,fade));
-        if(!m.ready){
-            for(int i=0;i<14;i++){
-                float y=7+i*34, x=(i*193+6*m.clock)%1830-390;
-                dl->AddRectFilled(screen(0,y),screen(1440,y+32),i%2?0x282a1b0e:0x32351d0b);
-                float l=ImMax(3.f,x),r=ImMin(1437.f,x+388);
-                if(r>l+5)dl->AddRectFilled(screen(l,y),screen(r,y+3),i%3?0x826c808a:0xff237cfe);
-            }
-            if(!songs)center(289,28,paper,stage(m.stage));
-        }
-        dl->AddRectFilledMultiColor(screen(0,355),screen(1440,765),0,0,0xff110e0a,0xff110e0a);
-        const float hy=16+32*enter;
-        box(39,hy+5,476,63,17,0x90000000);
-        box(42,hy,472,61,17,navy);box(42,hy+56,457,5,2,yellow);box(59,hy,455,3,1,yellow);
-        for(int j=0;j<3;j++)box(454+j*12,hy+9,18,41,11,j==2?paper:yellow);
-        text(77,hy+10,360,34,paper,songs?tr("MÚSICA","MUSIC","MÚSICA"):tr("ESCENARIO","BATTLE STAGE","CENÁRIO"));
-        char note[120];
-        snprintf(note,sizeof note,"%s   %02d / %02d",tr("FILA","ROW","FILA"),m.row+1,m.rows);
-        box(1180,22,227,50,15,navy);
-        text(1214,31,179,23,yellow,note);
-        for(int j=0;j<m.rows && j<20;j++)box(1191+j*204.f/m.rows,73,201.f/m.rows,5,3,j==m.row?yellow:0xb099948d);
-        if(!songs && !m.ready)for(int j=0;j<2;j++){
-            int id=pair.p[j].v[2];char fighter[96]={};
-            if(!arenaFighter(id))continue;
-            if(pair.p[j].name[0])snprintf(fighter,sizeof fighter,"%.63s",pair.p[j].name);
-            else if(!Port_ProfileRosterName(id,fighter,sizeof fighter))continue;
-            float x=j?1210:30;
-            box(x,267,200,65,17,accent[j]);box(x+3,270,194,59,16,navy);
-            text(x+22,285,157,21,accent[j],fighter);
-        }
-        float shift=-14*enter;
-        box(19+shift,506,804,97,29,red);
-        box(25+shift,501,802,96,29,navy);box(39+shift,590,745,6,4,yellow);
-        box(57+shift,490,209,30,10,yellow);
-        text(76+shift,492,177,21,navy,tr("CAMPO DE BATALLA","BATTLEFIELD","CAMPO DE BATALHA"));
-        text(70+shift,525,692,47,paper,stage(m.stage));
-        for(int j=0;j<4;j++)box(785+shift+j*9,517,16,48,13,j%2?yellow:red);
-        float mx=830+12*enter+(m.focus?7*pop:0);
-        box(mx-5,506,590,93,26,m.focus?red:0x99000000);
-        box(mx,501,590,93,26,m.focus?yellow:navy);
-        if(!m.focus)box(mx,591,563,4,1,accent[1]);
-        for(int j=0;j<9;j++){
-            float h=9+((j*17)%28)*(m.preview?.72f+.28f*sinf(.23f*m.clock+j):.85f);
-            box(mx+38+6*j,548-h/2,4,h,0,m.focus?red:accent[0]);
-        }
-        text(mx+112,510,440,21,m.focus?navy:accent[0],m.preview?tr("ESCUCHANDO","PREVIEW","OUVINDO"):tr("MÚSICA","MUSIC","MÚSICA"));
-        text(mx+112,539,438,29,m.focus?navy:paper,track(m.tracks[2]));
-        if(songs)for(int k=0;k<5;k++){
-            bool hot=k==2;
-            float y=128+66.5f*k+12*m.dir*ease(m.moveAge,6);
-            float x=(hot?728.f:761.f)+25*pop+(hot?16*ease(m.moveAge,7):0);
-            box(x-6,y+5,638,60,17,hot?red:0x99000000);
-            box(x,y,638,60,17,hot?yellow:navy);
-            snprintf(note,sizeof note,"%03d",(m.cursor+m.count*2+k-2)%ImMax(1,m.count)+1);
-            text(x+29,y+17,60,21,hot?red:accent[0],note);
-            text(x+102,y+(hot?10:12),500,hot?30:26,hot?navy:paper,track(m.tracks[k]));
-        }
-        for(int j=0;j<6;j++){
-            float x=27+j*233;
-            bool hot=m.col==j && !m.focus;
-            float y=631+(hot?-6:0)+enter*(9+j*2);
-            box(x-3,y+4,227,98,16,hot?red:0x98000000);
-            box(x,y,227,98,16,hot?yellow:navy);box(x+16,y,211,4,1,hot?paper:0xffcc9560);
-            char title[100];snprintf(title,sizeof title,"%s",stage(m.grid[j]));
-            char *part=strstr(title," (");
-            if(part){*part=0;part+=2;char *end=strchr(part,')');if(end)*end=0;}
-            text(x+21,y+(part?15:31),192,26,hot?navy:paper,title);
-            if(part)text(x+21,y+51,184,21,hot?navy:accent[0],part);
-        }
-        dl->AddRectFilled(screen(0,762),screen(1440,810),navy);box(30,759,1380,3,1,yellow);
-        const char *action=songs?tr("Elegir","Select","Escolher"):m.focus?tr("Abrir música","Open music","Abrir música"):tr("Elegir mapa","Select stage","Escolher mapa");
-        const char *tip=songs?tr("Arriba / Abajo    Escuchar","Up / Down    Listen","Cima / Baixo    Ouvir"):m.focus?tr("Izquierda / Derecha    Volver al mapa","Left / Right    Back to stage","Esquerda / Direita    Voltar ao mapa"):tr("Música al final de la fila","Music at the end of the row","Música no fim da fila");
-        // Center the complete hint strip in pixels, keeping button art circular on wide displays.
-        const char *back=songs?tr("Cancelar","Cancel","Cancelar"):tr("Volver","Back","Voltar");
-        const float radius=15.f, gap=28.f, pad=9.f;
-        auto measure=[&](const char *str){return font->CalcTextSizeA(22*u,FLT_MAX,0,str).x;};
-        float pen=(1440.f*ux-measure(tip)-measure(action)-measure(back)-(2*gap+4*radius+2*pad)*u)*.5f;
-        auto hint=[&](const char *str){
-            ImVec2 pos=p(0,786);pos.x+=pen;pos.y-=11*u;
-            dl->AddText(font,22*u,{pos.x+u,pos.y+2*u},0xff000000,str);
-            dl->AddText(font,22*u,pos,paper,str);
-            pen+=measure(str);
-        };
-        auto button=[&](int key){
-            pen+=(gap+radius)*u;
-            glyph(0,pen/ux,786,key,radius);
-            pen+=(radius+pad)*u;
-        };
-        hint(tip);button(0);hint(action);button(1);hint(back);
-        if(m.exitTick){
-            float t=ImMin(1.f,m.exitTick/18.f);
-            dl->AddRectFilled(screen(0,0),screen(1440,810),IM_COL32(0,0,0,int(255*t*t*(3-2*t))));
-            float wipe=1570*t;
-            if(wipe<=130.f)dl->AddTriangleFilled(screen(0,0),screen(wipe,0),screen(0,810*wipe/130),0xff000000);
-            else if(wipe<1570.f)dl->AddQuadFilled(screen(0,0),screen(ImMin(wipe,1440.f),0),screen(wipe-130,810),screen(0,810),0xff000000);
-        }
-        dl->Flags=oldFlags;
-        return;
-    }
     /* The look of the game's own character select: aqua ribbons with pale triangles, hexagonal portraits with a yellow
        cursor, bevelled blue and red name plates, yellow to orange titles with a black edge. */
     const ImU32 cream=IM_COL32(238,246,214,255),deep=IM_COL32(13,59,64,255),dark=IM_COL32(16,22,28,255),cursor=IM_COL32(255,242,0,255);
@@ -234,6 +109,24 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         dl->PopClipRect();
     };
+    /* What the cursor is on beats, as in the game's own menus: a hop as the cursor arrives, then a slow pulse. Drawn at
+       its size and then swollen about its centre (every vertex since `first`), so its letters go along. */
+    static struct {int key,frame;double at;} beats[20];
+    auto beat=[&](int slot,int key){
+        auto &b=beats[slot];
+        const int frame=ImGui::GetFrameCount();
+        const double now=ImGui::GetTime();
+        if(b.key!=key||frame-b.frame>1||frame<b.frame){b.key=key;b.at=now;}
+        b.frame=frame;
+        const float t=(float)(now-b.at);
+        return 1.f+.035f*(1.f-cosf(t*7.f))+.17f*expf(-t*11.f)*cosf(t*20.f);
+    };
+    auto swell=[&](int first,ImVec2 c,float k){
+        for(int i=first;i<dl->VtxBuffer.Size;i++){
+            auto &v=dl->VtxBuffer[i].pos;
+            v.x=c.x+(v.x-c.x)*k;v.y=c.y+(v.y-c.y)*k;
+        }
+    };
     // A small arrow of the same shape, pointing along (dx,dy).
     auto arrow=[&](ImVec2 c,float dx,float dy){
         auto arm=[&](float w,float low,float tip,float in,float k,ImU32 col){
@@ -252,6 +145,186 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         arm(28,13,15,14,-1,IM_COL32(26,20,16,255));
         arm(22,10,11,16,3,IM_COL32(201,191,148,255));
     };
+    if(pair.map.visible){
+        const auto &m=pair.map;
+        // anchor 0 left, 1 centred; a text wider than its place is drawn smaller.
+        auto text=[&](float x,float y,float width,float size,const char *s,bool warm=false,int anchor=0){
+            float w=font->CalcTextSizeA(size*u,FLT_MAX,0,s).x,z=w>width*ux?size*u*width*ux/w:size*u;
+            auto a=p(x,y);a.y+=(size*uy-z)*.5f;a.x-=anchor*.5f*ImMin(w,width*ux);
+            edged(a,z,paper,warm,ImMax(1.f,z*.085f),s);
+        };
+        auto stage=[&](int id)->const char*{
+            if(id==35)return tr("Aleatorio","Random","Aleatório");
+            if(auto s=Bt4_StageLabel(id))return s;
+            if(id>=99 && id<99+PortStages_Count())return PortStages_Name(id-99);
+            return tr("Bloqueado","Locked","Bloqueado");
+        };
+        auto track=[&](int id)->const char*{
+            if(id==24)return tr("Aleatorio","Random","Aleatório");
+            if(auto s=Bt4_TrackLabel(id))return s;
+            if(id>=256 && id<256+PortSongs_Count())return PortSongs_Name(id-256);
+            return tr("Bloqueado","Locked","Bloqueado");
+        };
+        bool songs=m.focus==2;
+        auto ease=[](int ticks,int span){float t=ImClamp(ticks/(float)span,0.f,1.f);return (1-t)*(1-t)*(1-t);};
+        float enter=ease(m.clock,14),pop=ease(m.focusAge,9);
+        int fade=m.ready?int(255*ease(m.age,10)):255;
+        // The disc's own oval picture of a map, with the ring of the reel: yellow under the cursor.
+        auto oval=[&](int id,ImVec2 c,float rx,float ry,bool hot){
+            const float ring=(hot?4.f:3.f)*u;
+            dl->AddEllipseFilled(c,{rx+ring+2*u,ry+ring+2*u},hot?IM_COL32(122,90,0,255):IM_COL32(12,52,68,255),0,48);
+            dl->AddEllipseFilled(c,{rx+ring,ry+ring},hot?cursor:IM_COL32(232,251,255,255),0,48);
+            dl->AddEllipseFilled(c,{rx,ry},IM_COL32(76,151,207,255),0,48);
+            int icon=id>=0&&id<99&&Bt4_StageLabel(id)?id:id>=99&&id<99+PortStages_Count()?-1:36;
+            if(auto tex=arenaStageArt(icon)){
+                // Only the inside of the picture: it has a white edge of its own.
+                ImVec2 v[48];
+                for(int k=0;k<48;k++){float t=k*6.2831853f/48;v[k]={cosf(t),sinf(t)};}
+                dl->PushTexture(ImTextureRef((ImTextureID)(intptr_t)tex));
+                dl->PrimReserve(46*3,48);
+                const unsigned at=dl->_VtxCurrentIdx;
+                for(int k=0;k<46;k++){dl->PrimWriteIdx((ImDrawIdx)at);dl->PrimWriteIdx((ImDrawIdx)(at+k+1));dl->PrimWriteIdx((ImDrawIdx)(at+k+2));}
+                for(auto &q:v)dl->PrimWriteVtx({c.x+q.x*(rx-1.5f*u),c.y+q.y*(ry-1.5f*u)},{.5f+.455f*q.x,.5f+.395f*q.y},IM_COL32_WHITE);
+                dl->PopTexture();
+            }
+            dl->AddEllipse(c,{rx-.5f*u,ry-.5f*u},IM_COL32(40,89,159,255),0,48,2.5f*u);
+        };
+        auto strip=[&](float y,float h,float half,float solid){
+            const ImU32 bar=IM_COL32(23,32,90,224),clear=IM_COL32(23,32,90,0);
+            dl->AddRectFilledMultiColor(p(720-half,y),p(720-solid,y+h),clear,bar,bar,clear);
+            dl->AddRectFilled(p(720-solid,y),p(720+solid,y+h),bar);
+            dl->AddRectFilledMultiColor(p(720+solid,y),p(720+half,y+h),bar,clear,clear,bar);
+        };
+        dl->AddRectFilled(screen(0,0),screen(1440,810),IM_COL32(12,52,92,fade));
+        if(!m.ready){
+            for(int i=0;i<17;i++){
+                float y=5+i*34, x=(i*193+6*m.clock)%1830-390;
+                dl->AddRectFilled(screen(0,y),screen(1440,y+32),i%2?IM_COL32(47,134,208,40):IM_COL32(51,191,192,44));
+                float l=ImMax(3.f,x),r=ImMin(1437.f,x+388);
+                if(r>l+5)dl->AddRectFilled(screen(l,y),screen(r,y+3),i%3?IM_COL32(141,240,228,130):IM_COL32(255,242,110,220));
+            }
+            if(!songs)oval(m.stage,p(720,288),170*u,106*u,false);
+        }
+        dl->AddRectFilledMultiColor(screen(0,430),screen(1440,810),IM_COL32(8,40,66,0),IM_COL32(8,40,66,0),IM_COL32(8,40,66,215),IM_COL32(8,40,66,215));
+        strip(16-40*enter,58,300,180);
+        text(720,24-40*enter,340,41,songs?tr("MÚSICA","MUSIC","MÚSICA"):tr("SELECCIÓN DE MAPA","STAGE SELECT","SELEÇÃO DE CENÁRIO"),true,1);
+        char note[120];
+        if(!songs && !m.ready)for(int j=0;j<2;j++){
+            int id=pair.p[j].v[2];char fighter[96]={};
+            if(!arenaFighter(id))continue;
+            if(pair.p[j].name[0])snprintf(fighter,sizeof fighter,"%.63s",pair.p[j].name);
+            else if(!Port_ProfileRosterName(id,fighter,sizeof fighter))continue;
+            float x=j?1120:30;
+            plate(p(x,262),p(x+290,312),12,j,false);
+            text(x+145,274,256,25,fighter,false,1);
+        }
+        // The name of the map over its reel.
+        strip(488,66,560,300);
+        text(720,494,880,50,stage(m.stage),true,1);
+        const float top=566+60*enter,low=top+154;
+        ribbon({screen(0,0).x-4*u,p(0,top).y},{screen(1440,0).x+4*u,p(0,low).y});
+        for(int j=0;j<6;j++){
+            if(m.grid[j]<0)continue;
+            bool hot=m.col==j && !m.focus;
+            const float x=112+j*200;
+            int first=dl->VtxBuffer.Size;
+            oval(m.grid[j],p(x,top+53),76*u,43*u,hot);
+            if(hot)swell(first,p(x,top+53),beat(16,m.row*6+j));
+            char title[100];snprintf(title,sizeof title,"%s",stage(m.grid[j]));
+            char *part=strstr(title," (");
+            if(part){*part=0;part+=2;char *end=strchr(part,')');if(end)*end=0;}
+            text(x,top+(part?103:112),188,21,title,hot,1);
+            if(part)text(x,top+125,188,18,part,hot,1);
+        }
+        if(m.rows>1){
+            chevron(p(612,top-3),1);chevron(p(612,low+4),-1);
+            snprintf(note,sizeof note,"%s  %d / %d",tr("Fila","Row","Fila"),m.row+1,m.rows);
+            text(656,low+10,180,21,note);
+        }
+        // Music, at the end of the row: the round note and the song's name on the reel's bronze bar.
+        {
+            const bool hot=m.focus!=0;
+            const float y0=low+7,y1=low+41;
+            const auto a=p(800,y0),b=p(1290,y1),c=p(1322,top+76);
+            dl->AddRectFilled({c.x-13*u,c.y},{c.x+13*u,b.y},IM_COL32(27,18,16,255));
+            dl->AddRectFilled({c.x-9*u,c.y},{c.x+9*u,b.y},IM_COL32(95,130,133,255));
+            for(int k=0;k<4;k++)dl->AddRectFilled({c.x-9*u,c.y+(44+k*14)*u},{c.x+9*u,c.y+(50+k*14)*u},IM_COL32(217,181,146,255));
+            const ImVec2 end={c.x+36*u,b.y};
+            bevel({a.x-3*u,a.y-3*u},{end.x+3*u,end.y+3*u},9*u,IM_COL32(27,18,16,255));
+            int first=dl->VtxBuffer.Size;
+            bevel(a,end,7*u,IM_COL32_WHITE);
+            shade(first,a.y,b.y,hot?IM_COL32(255,242,110,255):IM_COL32(217,181,146,255),hot?IM_COL32(233,170,30,255):IM_COL32(125,90,69,255));
+            const ImVec2 i0={a.x+5*u,a.y+5*u},i1={end.x-5*u,b.y-5*u};
+            dl->AddRectFilled(i0,i1,IM_COL32(201,176,155,255));
+            dl->PushClipRect(i0,i1,true);
+            const float wide=(i1.y-i0.y)*.95f;
+            for(float x=i0.x;x<i1.x;x+=wide)dl->AddTriangleFilled({x,i0.y},{x+wide,i0.y},{x+wide*.5f,i1.y},IM_COL32(181,105,92,255));
+            dl->PopClipRect();
+            for(int j=0;j<6;j++){
+                float h=6+((j*17)%15)*(m.preview?.72f+.28f*sinf(.23f*m.clock+j):.7f);
+                dl->AddRectFilled({a.x+(14+6*j)*u,b.y-(7+h)*u},{a.x+(18+6*j)*u,b.y-7*u},IM_COL32(27,18,16,255));
+            }
+            text(858,y0+5,424,24,track(m.tracks[2]),hot);
+            const float r=41*u;
+            const int note0=dl->VtxBuffer.Size;
+            dl->AddCircleFilled(c,r+3*u,IM_COL32(27,18,16,255),48);
+            dl->AddCircleFilled(c,r,hot?cursor:IM_COL32(217,181,146,255),48);
+            first=dl->VtxBuffer.Size;
+            dl->AddCircleFilled(c,r-5*u,IM_COL32_WHITE,48);
+            shade(first,c.y-r,c.y+r,IM_COL32(236,240,236,255),IM_COL32(120,126,124,255));
+            // A quaver.
+            const ImU32 black=IM_COL32(20,16,18,255);
+            dl->AddEllipseFilled({c.x-7*u,c.y+15*u},{11*u,8*u},black,-.35f,24);
+            dl->AddRectFilled({c.x-.5f*u,c.y-23*u},{c.x+4*u,c.y+14*u},black);
+            dl->AddQuadFilled({c.x+4*u,c.y-23*u},{c.x+18*u,c.y-6*u},{c.x+13*u,c.y+7*u},{c.x+4*u,c.y-10*u},black);
+            if(m.focus==1)swell(note0,c,beat(17,1));
+        }
+        if(songs){
+            const float x0=722+25*pop;
+            ribbon(p(x0,108),p(x0+676,474));
+            for(int k=0;k<5;k++){
+                bool hot=k==2;
+                float y=126+66.5f*k+12*m.dir*ease(m.moveAge,6);
+                const int first=dl->VtxBuffer.Size;
+                plate(p(x0+(hot?14:32),y),p(x0+(hot?662:644),y+60),13,hot?1:0,hot);
+                snprintf(note,sizeof note,"%03d",(m.cursor+m.count*2+k-2)%ImMax(1,m.count)+1);
+                text(x0+52,y+19,60,22,note,hot);
+                text(x0+118,y+(hot?14:16),hot?524:508,hot?31:27,track(m.tracks[k]));
+                // (a long plate: a third of the beat is as much movement)
+                if(hot)swell(first,p(x0+338,y+30),1.f+(beat(18,m.cursor)-1.f)*.33f);
+            }
+            chevron(p(x0+338,105),1);chevron(p(x0+338,477),-1);
+        }
+        dl->AddRectFilled(screen(0,767),screen(1440,810),deep);
+        dl->AddRectFilled(screen(0,770),screen(1440,810),IM_COL32(29,95,128,255));
+        const char *action=songs?tr("Elegir","Select","Escolher"):m.focus?tr("Abrir música","Open music","Abrir música"):tr("Elegir mapa","Select stage","Escolher mapa");
+        const char *tip=songs?tr("Arriba / Abajo    Escuchar","Up / Down    Listen","Cima / Baixo    Ouvir"):m.focus?tr("Izquierda / Derecha    Volver al mapa","Left / Right    Back to stage","Esquerda / Direita    Voltar ao mapa"):tr("Música al final de la fila","Music at the end of the row","Música no fim da fila");
+        // Center the complete hint strip in pixels, keeping button art circular on wide displays.
+        const char *back=songs?tr("Cancelar","Cancel","Cancelar"):tr("Volver","Back","Voltar");
+        const float radius=15.f, gap=28.f, pad=9.f;
+        auto measure=[&](const char *str){return font->CalcTextSizeA(22*u,FLT_MAX,0,str).x;};
+        float pen=(1440.f*ux-measure(tip)-measure(action)-measure(back)-(2*gap+4*radius+2*pad)*u)*.5f;
+        auto hint=[&](const char *str){
+            ImVec2 pos=p(0,790);pos.x+=pen;pos.y-=11*u;
+            edged(pos,22*u,paper,false,1.9f*u,str);
+            pen+=measure(str);
+        };
+        auto button=[&](int key){
+            pen+=(gap+radius)*u;
+            glyph(0,pen/ux,790,key,radius);
+            pen+=(radius+pad)*u;
+        };
+        hint(tip);button(0);hint(action);button(1);hint(back);
+        if(m.exitTick){
+            float t=ImMin(1.f,m.exitTick/18.f);
+            dl->AddRectFilled(screen(0,0),screen(1440,810),IM_COL32(0,0,0,int(255*t*t*(3-2*t))));
+            float wipe=1570*t;
+            if(wipe<=130.f)dl->AddTriangleFilled(screen(0,0),screen(wipe,0),screen(0,810*wipe/130),0xff000000);
+            else if(wipe<1570.f)dl->AddQuadFilled(screen(0,0),screen(ImMin(wipe,1440.f),0),screen(wipe-130,810),screen(0,810),0xff000000);
+        }
+        dl->Flags=oldFlags;
+        return;
+    }
     if(inset>0.f){
         dl->AddRectFilledMultiColor(screen(0,3),p(0,462),0,IM_COL32(47,134,208,160),IM_COL32(47,134,208,160),0);
         dl->AddRectFilledMultiColor(p(1440,3),screen(1440,462),IM_COL32(224,80,74,160),0,0,IM_COL32(224,80,74,160));
@@ -444,6 +517,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             for(int k=0;k<5;k++){
                 float x=gx+21+93*k;
                 bool hot=k==f.cursor;
+                const int first=dl->VtxBuffer.Size;
                 if(f.ids[k]<0){
                     ImVec2 hx[6];
                     hexagon(pt(x+42,569),45*u,40*u,hx);dl->AddConvexPolyFilled(hx,6,hot?cursor:IM_COL32(232,251,255,255));
@@ -451,25 +525,40 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 }
                 if(f.ids[k]>=0)chip(f.ids[k]>=1024?36+k:0,f.ids[k],x+3,530,hot,78);
                 else label(x+42,548,35,paper,k==f.count?"+":"–",1,330,hot);
+                if(hot)swell(first,pt(x+42,569),beat(side*8+4,k));
                 snprintf(buf,sizeof buf,"%d",k+1);
                 label(x+42,616,18,paper,buf,1,330,hot);
             }
             bool done=f.cursor==5;
+            const int first=dl->VtxBuffer.Size;
             tag(gx+48,656,404,50,12,done);
             label(gx+250,667,25,paper,tr("Finalizar equipo","Finish team","Fechar equipe"),1);
+            if(done)swell(first,pt(gx+250,681),1.f+(beat(side*8+5,1)-1.f)*.5f);
             label(gx+250,719,20,paper,done?tr("Confirmar equipo","Confirm team","Confirmar equipe"):
                 f.cursor==f.count?tr("Añadir personaje","Add fighter","Adicionar personagem"):
                 tr("Cambiar personaje","Replace fighter","Trocar personagem"),1);
         }else if(n<=7){
             int size=ImMin(96,(int)((470.f/ImMax(n,1)-6)/1.14f));
             float pitch=size*1.14f+6;
-            for(int i=0;i<n;i++)chip(i,a[18+i],gx+250+(i-n*.5f)*pitch+(pitch-size)*.5f,612-size*.5f,i==a[4],size);
+            for(int k=0;k<=n;k++){ // the one under the cursor last: it grows over the others
+                int i=k<n?k:a[4];
+                if((k<n)==(i==a[4])||i<0||i>=n)continue;
+                const int first=dl->VtxBuffer.Size;
+                const float x=gx+250+(i-n*.5f)*pitch+pitch*.5f;
+                chip(i,a[18+i],x-size*.5f,612-size*.5f,k==n,size);
+                if(k==n&&!active)swell(first,pt(x,612),beat(side*8,a[5]*7+i));
+            }
         }else{
-            for(int i=0;i<n;i++){
+            for(int k=0;k<=n;k++){
+                int i=k<n?k:a[4];
+                if((k<n)==(i==a[4])||i<0||i>=n)continue;
                 int row=i/7,col=i%7;
                 int used=ImMin(7,n-row*7);
                 float x=gx+18+col*66+(7-used)*33+(side?1:-1)*(row-2)*4;
-                chip(i,a[18+i],x,476+56*row+28*(5-(n+6)/7),i==a[4]&&!active,52);
+                float y=476+56*row+28*(5-(n+6)/7);
+                const int first=dl->VtxBuffer.Size;
+                chip(i,a[18+i],x,y,k==n&&!active,52);
+                if(k==n&&!active)swell(first,pt(x+26,y+26),beat(side*8,a[5]*7+i));
             }
             if(a[6]>5){
                 float h=270.f*5/a[6];
@@ -498,12 +587,16 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         for(int j=0;j<forms;j++){
             int row=j/4,cols=ImMin(4,forms-4*row),sz=forms<=2?54:forms<=3?38:28;
             float pitch=forms<=2?68:forms<=3?46:35;
-            chip(35+j,a[11+j],cx+(j%4-cols*.5f)*pitch+(pitch-sz)*.5f,509+35*row+(forms==3?7:0),j==f.form,sz);
+            const float x=cx+(j%4-cols*.5f)*pitch+(pitch-sz)*.5f,y=509+35*row+(forms==3?7:0);
+            const int first=dl->VtxBuffer.Size;
+            chip(35+j,a[11+j],x,y,j==f.form,sz);
+            if(active==1&&j==f.form)swell(first,pt(x+sz*.5f,y+sz*.5f),beat(side*8+1,j));
         }
         if(!forms)label(cx,520,31,paper,"—",1);
         for(int k=0;k<2;k++){
             int y=584+70*k;
             bool focus=active==k+2||(f.merged&&active==3);
+            const int first=dl->VtxBuffer.Size;
             tag(cx-66,y+24,132,36,8,focus);
             label(cx,y+1,19,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("CONJUNTO","PRESET","CONJUNTO"),1,130,focus);
             if(!arenaFighter(a[2])||f.tile)snprintf(buf,sizeof buf,"—");
@@ -519,6 +612,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     else arrow(pt(cx+m*49,y+42+m*sway),0,(float)m);
                 }
             }
+            if(focus)swell(first,pt(cx,y+42),1.f+(beat(side*8+2+k,k?a[8]:a[7])-1.f)*.6f);
         }
         if(active==3){
             label(cx,717,16,paper,tr("Ropas dañadas","Damaged clothes","Roupas danificadas"),1,130,f.damaged);

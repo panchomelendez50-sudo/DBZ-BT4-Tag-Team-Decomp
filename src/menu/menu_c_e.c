@@ -930,6 +930,9 @@ void CharSel_Init(s32 section) {
         CS_RES(gCharSel->chipPack, i + 1);
     }
     gCharSel->stagePack = (u32 *)MPACK_AT(gCharSel->res, 46);
+#ifdef PORT
+    { extern void Arena_CacheStageArt(const void *); Arena_CacheStageArt(gCharSel->stagePack); }
+#endif
     for (i = 0; i < 99; i++) {
         CS_RES(gCharSel->stagePack, i + 1);
     }

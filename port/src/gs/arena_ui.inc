@@ -94,9 +94,49 @@ struct ArenaModIcon {int size;char path[700];ArenaIcon icon;};
 static ArenaModIcon arenaModIcons[84];
 static unsigned arenaNextMod;
 extern "C" int Port_PortraitRGBA(const char*,unsigned char*);
+/* The disc's oval pictures of the maps (64 x 64, 8 bits), copied as the menu opens: the drawing side never reads the
+   game's memory. The packets of a picture are always at the same place. */
+static const unsigned kStageArt=5504;
+static unsigned char arenaStageRaw[99][kStageArt];
+static unsigned arenaStageSerial;
+static struct {SDL_GPUTexture *tex;unsigned serial;} arenaStageTex[99];
+extern "C" void Arena_CacheStageArt(const void *pack){
+    if(!pack)return;
+    std::lock_guard<std::mutex> lock(arenaMutex);
+    auto at=(const unsigned char*)pack;
+    unsigned next[101];
+    memcpy(next,at,sizeof next);
+    if(next[0]<99)return;
+    for(int i=1;i<=99;i++){
+        if(i<99&&next[i+1]-next[i]!=kStageArt)return;
+    }
+    for(int i=0;i<99;i++)memcpy(arenaStageRaw[i],at+next[i+1],kStageArt);
+    ++arenaStageSerial;
+}
+static SDL_GPUTexture *arenaStageArt(int id){
+    if((unsigned)id>=99)return nullptr;
+    auto &t=arenaStageTex[id];
+    if(t.tex)return t.tex;
+    std::lock_guard<std::mutex> lock(arenaMutex);
+    if(!arenaStageSerial||t.serial==arenaStageSerial)return nullptr;
+    t.serial=arenaStageSerial;
+    auto out=(unsigned char*)malloc(64*64*4);
+    if(!out)return nullptr;
+    const unsigned char *data=arenaStageRaw[id]+0xC0,*pal=arenaStageRaw[id]+0x1140;
+    for(int y=0;y<64;y++)for(int x=0;x<64;x++){
+        int turn=(((y+2)>>2)&1)*4,line=(((y&~3)>>1)+(y&1))&7;
+        int v=data[(y&~15)*64+(x&~15)*2+line*128+((x+turn)&7)*4+((y>>1)&1)+((x>>2)&2)];
+        int k=(v&0x18)==8?v+8:(v&0x18)==16?v-8:v;
+        auto q=out+4*(64*y+x);
+        memcpy(q,pal+4*k,3);q[3]=255;
+    }
+    t.tex=Ui_Texture(out,64,64);arenaLoaded=true;
+    return t.tex;
+}
 static void arenaClear(){
     if(!arenaLoaded)return;
     for(auto &v:arenaZw){if(v.tex)Ui_TextureFree(v.tex);v={};}
+    for(auto &t:arenaStageTex){if(t.tex)Ui_TextureFree(t.tex);t={};}
     for(auto &h:heroes){if(h.tex)Ui_TextureFree(h.tex);h={};}
     for(auto &ic:arenaIcons){if(ic.tex)Ui_TextureFree(ic.tex);ic={};}
     for(auto &m:arenaModIcons){if(m.icon.tex)Ui_TextureFree(m.icon.tex);m={};}
