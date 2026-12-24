@@ -18,7 +18,9 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "fight_panels.h"
+extern "C" {
 #include "gs_texpack.h"
+}
 #include "bt4_eye_anchors.h"
 extern "C" uint8_t *Port_BankLoad(const char *path, long *size);
 

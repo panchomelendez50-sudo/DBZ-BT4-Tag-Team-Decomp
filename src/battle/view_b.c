@@ -408,7 +408,6 @@ void Bt4Costume_SetCaptionName(void *storage, const char *name) {
 /* (mi-version) The name of one of the game's costumes (color 0.., negative: the damaged one), for the select's panel. */
 void Bt4Costume_NameOf(char *out, s32 max, const void *text, s32 chara, s32 color) {
     extern int Port_GameProfileEnglish(void);
-    extern s32 Bt4_GokuOutfitLabelChara(s32 chara);
     char name[128];
 
     name[0] = 0;
