@@ -190,6 +190,8 @@ typedef struct Mod {
     int vanishCostume;
     char vanishSound[64];      /* vanish_sound=file.wav (16 bits, in its folder): in the place of the game's teleport sound */
     int vanishSmoke;           /* vanish_smoke=1: a puff of white smoke there in the place of the game's lines */
+    int vanishPuff[3];         /* vanish_smoke=amount,size,time: the same, in % of that puff */
+    int vanishImage;           /* vanish_image=ticks (30 a second) the after-image of vanish_partner= is seen, 0 = 10 */
     int vanishLog;             /* vanish_log=1: a drawing of a log stays there for a moment (a ninja's substitution) */
     int vanishFlash;           /* vanish_flash=RRGGBB: it turns into a glow of this colour, with a thick trail to where it appears */
     int vanishMute;            /* vanish_mute=1: with its own sound, it does not speak its teleport line over it */
@@ -966,7 +968,13 @@ static void read_settings(Mod *m) {
                 m->vanishSound[0] = '\0';
             }
         } else if (strcmp(line, "vanish_smoke") == 0) {
+            int p[3] = {100, 100, 100}, k, got = sscanf(v, "%d,%d,%d", &p[0], &p[1], &p[2]);
             m->vanishSmoke = atoi(v) != 0;
+            for (k = 0; k < 3; k++) { /* (a lone 1 is the whole puff) */
+                m->vanishPuff[k] = got < 2 && p[0] == 1 ? 100 : p[k] < 1 ? 1 : p[k] > 200 ? 200 : p[k];
+            }
+        } else if (strcmp(line, "vanish_image") == 0) {
+            m->vanishImage = atoi(v) < 0 ? 0 : atoi(v) > 90 ? 90 : atoi(v);
         } else if (strcmp(line, "vanish_log") == 0) {
             m->vanishLog = atoi(v) != 0;
         } else if (strcmp(line, "vanish_flash") == 0) {
@@ -1115,7 +1123,14 @@ static void write_settings(const Mod *m) {
         fprintf(fp, "vanish_sound=%s\n", m->vanishSound);
     }
     if (m->vanishSmoke) {
-        fprintf(fp, "vanish_smoke=1\n");
+        if (m->vanishPuff[0] == 100 && m->vanishPuff[1] == 100 && m->vanishPuff[2] == 100) {
+            fprintf(fp, "vanish_smoke=1\n");
+        } else {
+            fprintf(fp, "vanish_smoke=%d,%d,%d\n", m->vanishPuff[0], m->vanishPuff[1], m->vanishPuff[2]);
+        }
+    }
+    if (m->vanishImage) {
+        fprintf(fp, "vanish_image=%d\n", m->vanishImage);
     }
     if (m->vanishLog) {
         fprintf(fp, "vanish_log=1\n");
@@ -14154,6 +14169,16 @@ int Port_SkinVanish(int code) {
 
 int Port_SkinVanishFlash(int code) {
     return (Port_SkinVanish(code) & 32) ? skin_mod((code - 8) / 4)->vanishFlash : 0;
+}
+
+/* 0..2 the amount, size and time of its smoke, in %; 3 the ticks its after-image is seen. */
+int Port_SkinVanishValue(int code, int which) {
+    Mod *m = Port_SkinVanish(code) ? skin_mod((code - 8) / 4) : NULL;
+
+    if (which == 3) {
+        return m != NULL && m->vanishImage > 0 ? m->vanishImage : 10;
+    }
+    return m != NULL && m->vanishSmoke ? m->vanishPuff[which] : 100;
 }
 
 /* The model file of vanish_partner=, -1 for none. */

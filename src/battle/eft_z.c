@@ -1134,9 +1134,12 @@ void EftGndDust_SpawnBurst(s32 objId, f32 scale, f32 bright) {
 }
 
 #ifdef PORT
-/* mi-version (vanish_smoke= of a new fighter): the burst of dust around the whole body, as white smoke. */
-void EftGndDust_SpawnSmoke(s32 objId) {
+/* mi-version (vanish_smoke= of a new fighter): the burst of dust around the whole body, as white smoke. How many
+   of its pieces, their size and how long they last: percentages of the game's burst. */
+void EftGndDust_SpawnSmoke(s32 objId, s32 amount, s32 size, s32 time) {
     EftGndDustArg arg;
+    EftZTask *task;
+    EftGndDustPart *p;
     s32 i;
 
     if (gEftGndDust != NULL) {
@@ -1162,7 +1165,28 @@ void EftGndDust_SpawnSmoke(s32 objId) {
             arg.scale = 1.0f;
         }
         arg.scale *= 1.3f;
-        EftGndDust_Create(&arg, 3);
+        task = EftGndDust_Create(&arg, 3);
+        if (task == NULL) {
+            return;
+        }
+        i = 50;
+        p = (EftGndDustPart *)List_GetHead(&((EftGndDustEmit *)task->work)->parts);
+        for (; p != NULL; p = (EftGndDustPart *)List_GetNext(&p->link)) {
+            i += amount;
+            if (i < 100) { /* (left out: not seen, and it ends at once) */
+                Vec4_Set(&p->size, 0.0f, 0.0f, 1.0f, 1.0f);
+                Vec4_Set(&p->grow, 0.0f, 0.0f, 0.0f, 1.0f);
+                p->life = p->fade = 1;
+                continue;
+            }
+            i -= 100;
+            p->size.x *= size * 0.01f;
+            p->size.y *= size * 0.01f;
+            p->grow.x *= size * 0.01f;
+            p->grow.y *= size * 0.01f;
+            p->life = p->lifeMax = p->lifeMax * time / 100 + 1;
+            p->fade = p->fadeLen = p->fadeLen * time / 100 + 1;
+        }
     }
 }
 #endif

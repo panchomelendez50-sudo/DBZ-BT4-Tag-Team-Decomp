@@ -842,14 +842,13 @@ static void clashPartnerLoadFile(s32 side, s32 file) {
 #define VANISH_KEPT 2  /* models, for both sides */
 #define VANISH_WAIT 12 /* frames until it appears if the fighter is still seen there */
 #define IMAGE_WAIT 24  /* (an after-image does not appear over the fighter: after this, not at all) */
-#define IMAGE_TICKS 20 /* how long it is seen */
 #define IMAGE_FIX 96   /* how much of it at first, of 128 */
 extern s32 gObjGhost[16];
 static s32 sVanishRes[VANISH_KEPT] = {-1, -1};
 static s32 sVanishFile[VANISH_KEPT] = {-1, -1};
 static struct {
     s32 state; /* 0 nothing, 1 waits for the fighter to go, 2 the after-image is there */
-    s32 res, id, frames;
+    s32 res, id, frames, ticks; /* (ticks: how long it is seen, vanish_image=) */
     void *obj;
     Vec4 pos, rot;
 } sVanish[2];
@@ -985,7 +984,8 @@ static void vanishEnd(s32 n) {
 /* The fighter starts a teleport; 1 = the game's lines are not wanted. */
 s32 BtlVanish_Leave(FxChr *chr) {
     extern s32 TagBattle_Active(void);
-    extern void EftGndDust_SpawnSmoke(s32 objId);
+    extern void EftGndDust_SpawnSmoke(s32 objId, s32 amount, s32 size, s32 time);
+    extern int Port_SkinVanishValue(int code, int which);
     extern int Port_SkinVanishFile(int code);
     extern int Port_SkinVanishFlash(int code);
     extern void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arrives);
@@ -1007,6 +1007,7 @@ s32 BtlVanish_Leave(FxChr *chr) {
                 vanishEnd(n);
                 sVanish[n].state = 1;
                 sVanish[n].res = sVanishRes[i];
+                sVanish[n].ticks = Port_SkinVanishValue(BtlMember_GetActive(chr)[1], 3);
                 sVanish[n].frames = 0;
                 Vec4_Copy(&sVanish[n].pos, &BtlChar_GetObj(chr)->pos);
                 Vec4_Copy(&sVanish[n].rot, &BtlChar_GetObj(chr)->rot);
@@ -1021,7 +1022,9 @@ s32 BtlVanish_Leave(FxChr *chr) {
         Vec4_Copy(&sLog[n].feet, &BtlChar_GetObj(chr)->pos);
     }
     if (kind & 2) {
-        EftGndDust_SpawnSmoke(chr->objId);
+        i = BtlMember_GetActive(chr)[1];
+        EftGndDust_SpawnSmoke(chr->objId, Port_SkinVanishValue(i, 0), Port_SkinVanishValue(i, 1),
+                              Port_SkinVanishValue(i, 2));
         return 1;
     }
     if ((kind & 32) && n >= 0 && n < VANISH_ACTORS) {
@@ -1142,12 +1145,12 @@ static void vanishUpdate(FxChr *chr) {
             sVanish[n].state = 0;
             return;
         }
-        if (++sVanish[n].frames >= IMAGE_TICKS) {
+        if (++sVanish[n].frames >= sVanish[n].ticks) {
             vanishEnd(n);
             return;
         }
     }
-    gObjGhost[sVanish[n].id] = IMAGE_FIX * (IMAGE_TICKS - sVanish[n].frames) / IMAGE_TICKS;
+    gObjGhost[sVanish[n].id] = IMAGE_FIX * (sVanish[n].ticks - sVanish[n].frames) / sVanish[n].ticks;
 }
 
 static s32 clashPartnerOn(FxChr *chr) {
