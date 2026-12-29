@@ -428,6 +428,8 @@ PORT_HOST static struct {
 } sOnlineCamera[2];
 PORT_HOST static f32 sPortCollisionHeld[2] = {1.0f, 1.0f};
 PORT_HOST static s32 sPortCollisionClear[2], sPortCollisionObj[2];
+PORT_HOST static u32 sPortCollisionBlank[2]; /* the blank it was last asked at */
+PORT_HOST static s32 sPortCollisionNear[2];  /* the stage holds the view well nearer than the game's camera asks */
 f32 Port_CamCull(void) {
     s32 zoom;
     if (gBtlCam == NULL || gBtlCam->cur == NULL) {
@@ -444,22 +446,40 @@ f32 Port_CamCull(void) {
    out; the game's camera sways, and a limit that came and went with it made the view wobble. The trace only reads
    the stage; the collision's query mode it sets (which the game's effect queries also use) is put back. */
 static f32 SpecCamera_StageRay(const f32 *from,const f32 *to);
+static s32 sSpecFrontOnly;
 static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
     extern void *BtlChar_FindByObjId(s32 objId);
     u8 *chr = BtlChar_FindByObjId(objId);
     s32 v = view->index & 1, i;
     Vec4 target;
-    f32 f = 1.0f, len = 0.0f, raw;
+    extern u32 gPortLiveBlanks;
+    f32 f = 1.0f, len = 0.0f, raw, least = 0.0f, wanted = 0.0f;
 
     if (chr == NULL) {
         return;
     }
-    if (sPortCollisionObj[v] != objId) {
+    /* (mi-version) also when it was not asked for a while (a scene of the game's own): what held the view before it
+       held it after it too, with nothing there */
+    if (sPortCollisionObj[v] != objId || gPortLiveBlanks - sPortCollisionBlank[v] > 4) {
         sPortCollisionHeld[v] = 1.0f;
         sPortCollisionClear[v] = 0;
         sPortCollisionObj[v] = objId;
     }
+    sPortCollisionBlank[v] = gPortLiveBlanks;
     target = *(Vec4 *)(chr + 0x450); /* (ChrCam.target, include/battle/btl_char_cam.h) */
+    { /* (mi-version) how far the game's own camera is (0x430, after its trace) and would be with nothing there (0x420) */
+        const f32 *eye = (const f32 *)(chr + 0x420), *own = (const f32 *)(chr + 0x430), *at = (const f32 *)&target;
+        f32 a = 0.0f, b = 0.0f, c = 0.0f;
+
+        for (i = 0; i < 3; i++) {
+            a += (own[i] - at[i]) * (own[i] - at[i]);
+            b += (eye[i] - at[i]) * (eye[i] - at[i]);
+            c += (((f32 *)&view->pos)[i] - at[i]) * (((f32 *)&view->pos)[i] - at[i]);
+        }
+        wanted = __builtin_sqrtf(b < c ? b : c);
+        least = c > 0.0001f ? __builtin_sqrtf(a / c) : 1.0f;
+    }
+    sSpecFrontOnly = 1;
     /* Presentation collision reads the stage BVH without changing simulation scratch globals. */
     f = SpecCamera_StageRay((const f32 *)&target,(const f32 *)&view->pos);
     { /* (mi-version) the game sweeps a sphere, not a line: four more lines around it, for corners and thin edges */
@@ -482,10 +502,14 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
                 p1[1] = p0[1] + dy;
                 p1[2] = p0[2] + dz;
                 t = SpecCamera_StageRay(p0, p1);
+                if (t < least) { /* (only a graze: never nearer for it than the game's own camera) */
+                    t = least;
+                }
                 if (t < f) f = t;
             }
         }
     }
+    sSpecFrontOnly = 0;
     raw = f;
     if (f < 1.0f) {
         for (i = 0; i < 3; i++) {
@@ -501,10 +525,16 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
     if (f < sPortCollisionHeld[v]) {
         sPortCollisionHeld[v] += (f - sPortCollisionHeld[v]) * 0.5f;
         sPortCollisionClear[v] = 0;
-    } else if (++sPortCollisionClear[v] >= 15) {
-        sPortCollisionHeld[v] += (f - sPortCollisionHeld[v]) * 0.1f;
+    } else if (++sPortCollisionClear[v] >= 5) { /* (mi-version: 15 and 0.1, most of a second with nothing there) */
+        sPortCollisionHeld[v] += (f - sPortCollisionHeld[v]) * 0.25f;
     }
     f = sPortCollisionHeld[v];
+    len = 0.0f;
+    for (i = 0; i < 3; i++) {
+        f32 a = ((f32 *)&view->pos)[i] - ((f32 *)&target)[i];
+        len += a * a;
+    }
+    sPortCollisionNear[v] = raw < 1.0f && f * __builtin_sqrtf(len) < wanted * 0.75f;
     for (i = 0; i < 3; i++) {
         ((f32 *)&view->pos)[i] = ((f32 *)&target)[i] + f * (((f32 *)&view->pos)[i] - ((f32 *)&target)[i]);
     }
@@ -526,7 +556,7 @@ s32 BtlCam_PortHeldNear(s32 objId) {
         return 0;
     }
     k = gBtlCam->cur->index & 1;
-    if (sPortCollisionObj[k] != objId || sPortCollisionHeld[k] > 0.97f || !sPortCameraPose[k].valid ||
+    if (sPortCollisionObj[k] != objId || !sPortCollisionNear[k] || !sPortCameraPose[k].valid ||
         sPortCameraPose[k].obj != objId || gPortLiveBlanks - sPortCameraPose[k].blank > 4 ||
         !Port_ModsCamCollide(sPortCameraPose[k].side)) {
         return 0;

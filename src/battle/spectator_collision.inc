@@ -34,6 +34,9 @@ static s32 SpecCamera_Box(const ColBox *box,const f32 *from,const f32 *to,f32 en
    selects. Reject empty/unbound records and keep all mesh offsets inside the
    stage allocation, without changing native collision scratch variables. */
 static u32 sSpecBlobBase,sSpecBlobBytes;
+/* (mi-version) Only faces turned to the ray's start, as the game's own camera sweep (ColSweep_TestTri): a ray that
+   starts a little behind the ground or a wall must not meet its back at once. */
+static s32 sSpecFrontOnly;
 static s32 SpecCamera_Range(const void *ptr,u32 bytes) {
     u32 address=(u32)ptr;
     return address>=sSpecBlobBase && bytes<=sSpecBlobBytes &&
@@ -61,6 +64,7 @@ static void SpecCamera_Mesh(ColMesh *mesh,const f32 *from,const f32 *to,f32 *fra
                !SpecCamera_Range(&vertices[poly->vtx[0]],sizeof(ColVec)) || !SpecCamera_Range(&vertices[poly->vtx[1]],sizeof(ColVec)) ||
                !SpecCamera_Range(&vertices[poly->vtx[2]],sizeof(ColVec)))continue;
             if(poly->flags&(0x0c000000|0x60))continue;
+            if(sSpecFrontOnly && (to[0]-from[0])*poly->nrm.x+(to[1]-from[1])*poly->nrm.y+(to[2]-from[2])*poly->nrm.z>=0)continue;
             spec_triangle(from,to,(f32 *)&vertices[poly->vtx[0]],(f32 *)&vertices[poly->vtx[1]],(f32 *)&vertices[poly->vtx[2]],fraction);
         } else if(count+2<=128) { stack[count++]=node->right;stack[count++]=node->left; }
     }

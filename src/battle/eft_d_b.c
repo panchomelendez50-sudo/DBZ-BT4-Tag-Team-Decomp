@@ -76,6 +76,7 @@ extern EftView *gBtlCamView;
 #include "battle/burst_zero.h"
 /* The stage being left leads to an added one: the planet breaks up. Kept from EftBurst_Start on, because the
    new stage's file is loaded over the old one's while the scene runs. */
+#define BURST_VOID_STAGE 0x66 /* "Espacio Vacio (Planeta Destruido)", the fourth of stages/maps.txt: only there is the planet gone */
 static s32 sBurstBlast;
 /* ... in fire, the long way: its texture pack has the pictures (burst_zero.h). */
 static s32 sBurstZero;
@@ -1935,7 +1936,7 @@ void EftBurst_Start(void) {
         EftBurstModel *planet = (EftBurstModel *)gEftBurstRes.file2;
 
         sBurstBlast = sBurstZero = 0;
-        if (gPortVariant != 0 && Battle_GetStage() >= 0x63 && planet->groupCount > 0) {
+        if (gPortVariant != 0 && Battle_GetStage() == BURST_VOID_STAGE && planet->groupCount > 0) {
             Blast_Build(planet->groups->verts, planet->groups->tris, planet->groups->triCount, planet->groups->scale);
             sBurstBlast = sBlastTris > 0;
             sBurstZero = sBurstBlast && *(s32 *)gEftBurstRes.file3 >= ZERO_TEXTURES;
