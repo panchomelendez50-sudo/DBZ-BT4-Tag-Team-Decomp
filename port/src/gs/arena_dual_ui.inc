@@ -600,7 +600,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         int active=(a[3]==1||a[3]==65)?1:a[3]==2?2:a[3]==5?3:a[3]==7?4:0;
         float base=side?96:0;
         bool lineup=f.team && (a[3]==6||(a[3]==7&&f.cursor==5));
-        if(f.team){
+        if(f.team && active!=4){
             bevel(pt(base-4,303),pt(base+397,366),10*u,deep);
             for(int k=0;k<5;k++){
                 float x=base+9+k*53;
@@ -635,8 +635,35 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         int n=0;
         for(int i=0;i<35;i++)if(a[18+i]!=164 && a[18+i]!=162 && a[18+i]>=0)n=i+1;
         float gx=single?367:(side?-37:28);
-        panel(gx,466,500,294);
-        if(lineup){
+        // One step at a time holds this side: the reel, the form, the outfit; confirmed, all of it closes.
+        const bool ready=active==4,step=!ready&&!lineup&&active>=1;
+        const Pulse opened=beat(side*8+7,ready?9:lineup?8:active==3&&f.merged?2:active,ON);
+        const float opening=1.f-powf(1.f-ImMin(1.f,opened.f/9.f),3.f);
+        auto green=[&](float x,float y,float w,float h,float cut){
+            const auto a0=pt(x,y),b0=pt(x+w,y+h);
+            bevel(a0,b0,cut*u,dark);
+            bevel({a0.x+3*u,a0.y+3*u},{b0.x-3*u,b0.y-3*u},(cut-2)*u,cream);
+            const int first=dl->VtxBuffer.Size;
+            bevel({a0.x+6*u,a0.y+6*u},{b0.x-6*u,b0.y-6*u},(cut-4)*u,IM_COL32_WHITE);
+            shade(first,a0.y+6*u,b0.y-6*u,IM_COL32(126,226,120,255),IM_COL32(28,136,62,255));
+        };
+        if(!ready)panel(gx,466,500,294);
+        if(ready){
+            const float mx=gx+250,k=1.f+.25f*(1.f-opening);
+            const int first=dl->VtxBuffer.Size;
+            green(mx-190,f.team?520:560,380,96,18);
+            const float my=f.team?568.f:608.f;
+            dl->AddPolyline(std::initializer_list<ImVec2>{pt(mx-140,my),pt(mx-122,my+19),pt(mx-88,my-20)}.begin(),3,dark,16*u);
+            dl->AddPolyline(std::initializer_list<ImVec2>{pt(mx-140,my),pt(mx-122,my+19),pt(mx-88,my-20)}.begin(),3,paper,9*u);
+            label(mx+32,my-28,54,paper,tr("LISTO","READY","PRONTO"),1);
+            swell(first,pt(mx,my),k);
+            if(f.team)for(int j=0;j<5;j++)if(f.ids[j]>=0)chip(42+j,f.ids[j],mx+(j-ImMin(5,f.count)*.5f)*78+4,634,false,66);
+            if(f.team){
+                if(f.dpMax)snprintf(buf,sizeof buf,"%d / 5      %d / %d DP",f.count,f.cost,f.dpMax);
+                else snprintf(buf,sizeof buf,"%d / 5      %d DP",f.count,f.cost);
+                label(mx,714,22,paper,buf,1,400);
+            }
+        }else if(lineup){
             if(f.dpMax)snprintf(buf,sizeof buf,"%s   %d / 5      %d / %d DP",tr("EQUIPO","TEAM","EQUIPE"),f.count,f.cost,f.dpMax);
             else snprintf(buf,sizeof buf,"%s   %d / 5      %d DP",tr("EQUIPO","TEAM","EQUIPE"),f.count,f.cost);
             label(gx+250,482,25,paper,buf,1,460,true);
@@ -750,7 +777,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         float cx=side?-116:607;
         cx=single?956:(side?-117:607);
-        if(lineup && f.cursor>=0 && f.cursor<f.count && f.cursor<5){
+        if(lineup && !ready && f.cursor>=0 && f.cursor<f.count && f.cursor<5){
             panel(cx-74,466,148,162);
             label(cx,480,20,paper,tr("TRAJE","OUTFIT","TRAJE"),1,130);
             snprintf(buf,sizeof buf,"%d / %d",a[8]+1,ImMax(1,a[9]));
@@ -760,7 +787,66 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             glyph(side,origin+cx-28,593,2,13);
             label(cx+16,579,25,paper,f.damaged?tr("Sí","Yes","Sim"):tr("No","No","Não"),1,60);
         }
-        if(!lineup){
+        if(step){
+            // The step's own panel opens over the darkened reel.
+            fill(gx-3,463,506,300,IM_COL32(3,18,28,(int)(178*opening)));
+            const float wide=148+186*opening;
+            const float left=side&&!single?cx-74:cx+74-wide,mx=left+wide*.5f;
+            panel(left,466,wide,294);
+            dl->PushClipRect(pt(left,440),pt(left+wide,763),true);
+            fill(left,474,wide,40,IM_COL32(8,44,72,225));
+            fill(left,513,wide,3,cursor);
+            const bool form=active==1;
+            snprintf(buf,sizeof buf,"%s",form?tr("2  TRANSFORMACIÓN","2  FORM","2  TRANSFORMAÇÃO"):tr("3  TRAJE Y PERSONALIZACIÓN","3  OUTFIT AND PRESET","3  TRAJE E PERSONALIZAÇÃO"));
+            label(mx,480,27,paper,buf,1,wide-20,true);
+            if(form){
+                const int forms=ImClamp(a[10],0,7),per=4,rows=(forms+per-1)/per;
+                const float base=forms<=2?96.f:forms<=3?72.f:forms<=4?58.f:52.f;
+                for(int pass=0;pass<2;pass++)for(int j=0;j<forms;j++){
+                    if((j==f.form)!=(pass==1))continue;
+                    const int row=j/per,cols=ImMin(per,forms-per*row);
+                    const float pitch=base*1.14f+8,grow=pass?1.2f:1.f;
+                    const float X=mx+(j%per-(cols-1)*.5f)*pitch,Y=(rows>1?578+80*row:612)+(pass?4:0);
+                    const int sz=(int)(base*grow),first=dl->VtxBuffer.Size;
+                    if(pass)halo(X,Y,(float)sz);
+                    chip(35+j,a[11+j],X-sz*.5f,Y-sz*.5f,pass==1,sz);
+                    if(pass){flag(X,Y,(float)sz);pulse(first,X,Y,sz,beat(side*8+1,j,ON));}
+                }
+                snprintf(buf,sizeof buf,"%d / %d",f.form+1,ImMax(1,forms));
+                label(mx,725,25,paper,buf,1,200,true);
+            }else{
+                const float px=mx+62,pw=196.f;
+                const int face=ImClamp(f.form,0,6),sz=92;
+                chip(35+face,a[10]>0?a[11+face]:a[2],left+62-sz*.5f,622-sz*.5f,true,sz);
+                for(int k=0;k<2;k++){
+                    const float y=524+72*k;
+                    const bool turn=active==k+2||(f.merged&&active==3),focus=turn||active>k+2;
+                    const Pulse q=beat(side*8+2+k,k?a[8]:a[7],turn?ON:focus?OK:OFF);
+                    const float arrows=turn?q.lift:focus?ImMax(0.f,1.f-q.f/8.f):0.f;
+                    label(px,y,20,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("PERSONALIZACIÓN","PRESET","PERSONALIZAÇÃO"),1,pw+10,turn);
+                    tag(px-pw*.5f,y+24,pw,44,9,turn);
+                    if(k)snprintf(buf,sizeof buf,"%d / %d",a[8]+1,ImMax(1,a[9]));
+                    else snprintf(buf,sizeof buf,"%d / %d",a[7]+1,ImMax(a[7]+1,f.sets));
+                    const int first=dl->VtxBuffer.Size;
+                    label(px,y+29,33,paper,buf,1,pw-60);
+                    if(focus)letters(first,pt(px,y+46).y,q);
+                    if((k?a[9]>1:f.sets>1) && arrows>0.f){
+                        const float sway=4.f*q.tri;const int alpha=(int)(255*arrows);
+                        for(int m=-1;m<=1;m+=2){
+                            if(k)arrow(pt(px+m*(pw*.5f-20+sway),y+46),(float)m,0,alpha);
+                            else arrow(pt(px+m*(pw*.5f-22),y+46+m*sway),0,(float)m,alpha);
+                        }
+                    }
+                }
+                if(f.outfit[0]){snprintf(buf,sizeof buf,"%s",f.outfit);arenaText(buf,sizeof buf);const float tall=ImMin(19.f,19.f*(pw+10)/ImMax(1.f,font->CalcTextSizeA(19*u,FLT_MAX,0,buf).x/u));label(px,671+(19-tall)*.5f,tall,paper,buf,1,400,true);}
+                if(active==3){
+                    glyph(side,origin+px-pw*.5f+10,723,2,13);
+                    snprintf(buf,sizeof buf,"%s: %s",tr("Ropas dañadas","Damaged clothes","Roupas danificadas"),f.damaged?tr("Sí","Yes","Sim"):tr("No","No","Não"));
+                    label(px-pw*.5f+30,712,20,paper,buf,0,pw,f.damaged);
+                }
+            }
+            dl->PopClipRect();
+        }else if(!lineup && !ready){
         panel(cx-74,466,148,294);
         int forms=ImClamp(a[10],0,7);
         for(int j=0;j<forms;j++){
@@ -780,7 +866,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             // Its arrows go out as it is confirmed.
             const float arrows=turn?q.lift:focus?ImMax(0.f,1.f-q.f/8.f):0.f;
             tag(cx-66,y+24,132,36,8,focus);
-            label(cx,y+1,19,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("CONJUNTO","PRESET","CONJUNTO"),1,130,focus);
+            label(cx,k?y+1:y+4,k?19:15,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("PERSONALIZACIÓN","PRESET","PERSONALIZAÇÃO"),1,142,focus);
             if(!arenaFighter(a[2])||f.tile)snprintf(buf,sizeof buf,"—");
             else if(k)snprintf(buf,sizeof buf,"%d / %d",a[8]+1,ImMax(1,a[9]));
             else snprintf(buf,sizeof buf,"%d / %d",a[7]+1,ImMax(a[7]+1,f.sets));
@@ -813,10 +899,12 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         }
         else if(active==4)label(cx,722,25,paper,tr("LISTO","READY","PRONTO"),1,330,true);
         else for(int j=0;j<(f.merged?3:4);j++)fill(cx-(f.merged?38:52)+j*27,734,23,6,j<=active?cursor:IM_COL32(13,106,112,255),2);
+        // What comes later steps back while the character is chosen.
+        fill(cx-77,463,154,300,IM_COL32(3,18,28,95));
         }
         const char *phase=active==4?tr("Listo","Ready","Pronto"):lineup?tr("Equipo","Team","Equipe"):
-            active==3&&f.merged?tr("3  Conjunto y traje","3  Preset + outfit","3  Conjunto e traje"):active==3?tr("4  Traje","4  Outfit","4  Traje"):active==2?tr("3  Conjunto","3  Preset","3  Conjunto"):
-            active==1?tr("2  Forma","2  Form","2  Forma"):tr("1  Personaje","1  Fighter","1  Personagem");
+            active==3&&f.merged?tr("3  Personalizar","3  Customize","3  Personalizar"):active==3?tr("4  Traje","4  Outfit","4  Traje"):active==2?tr("3  Personalizar","3  Preset","3  Personalizar"):
+            active==1?tr("2  Transformar","2  Form","2  Transformar"):tr("1  Personaje","1  Fighter","1  Personagem");
         bevel(pt(gx,767),pt(gx+500,803),9*u,deep);
         bevel(pt(gx+3,770),pt(gx+497,800),7*u,IM_COL32(29,95,128,255));
         if(active==3&&f.merged&&a[7]>0){
@@ -824,8 +912,10 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             label(gx+45,775,18,paper,tr("Detalles","Details","Detalhes"),0,112);
         }else label(gx+76,774,19,paper,phase,1,142,true);
         bool details=active==2 && a[7]>0;
-        glyph(side,origin+gx+183,785,details?2:0,12);
-        label(gx+207,775,18,paper,details?tr("Detalles","Details","Detalhes"):tr("Confirmar","Confirm","Confirmar"),0,116);
+        if(!ready){
+            glyph(side,origin+gx+183,785,details?2:0,12);
+            label(gx+207,775,18,paper,details?tr("Detalles","Details","Detalhes"):tr("Confirmar","Confirm","Confirmar"),0,116);
+        }
         glyph(side,origin+gx+351,785,details?0:1,12);
         label(gx+375,775,18,paper,details?tr("Elegir","Select","Escolher"):tr("Volver","Back","Voltar"),0,114);
     }
