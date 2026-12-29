@@ -91,7 +91,7 @@ static void arenaBadge(ImDrawList *dl,ImVec2 a,ImVec2 b){
 struct R5Hero {SDL_GPUTexture *tex;int key;char path[700];int pack=-1;};
 static R5Hero heroes[2];
 struct ArenaModIcon {int size;char path[700];ArenaIcon icon;};
-static ArenaModIcon arenaModIcons[84];
+static ArenaModIcon arenaModIcons[128];
 static unsigned arenaNextMod;
 extern "C" int Port_PortraitRGBA(const char*,unsigned char*);
 extern "C" int Port_RosterPortraitHD(int,const char*,unsigned char*,int*);

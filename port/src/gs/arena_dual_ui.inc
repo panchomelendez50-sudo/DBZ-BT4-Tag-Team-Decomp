@@ -18,7 +18,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
     const float ux=ImMin(full,uy*(pair.map.visible?1.25f:1.f)),u=ImMin(ux,uy);
     const float inset=ImMax(0.f,(gUiPresentW-1440.f*ux)*.5f);
     auto screen=[&](float x,float y){return ImVec2(gUiPresentX+x*full,gUiPresentY+y*uy);};
-    bool pinned[84]={};
+    bool pinned[128]={};
     int budget=3, lang=f1_language();
     auto tr=[&](const char *es,const char *en,const char *pt){return lang==1?en:lang==2?pt:es;};
     const ImU32 paper=0xfff7f4ed,muted=0xffc4af98,gold=0xff54cbff,rule=0x695f4931;
@@ -464,15 +464,16 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 label(x+sz*.5f,y+sz*.5f-15*sz/52.f,30*sz/52.f,paper,"?",1,36,selected);return;
             }
             if(id==257){label(x+sz*.5f,y+sz*.5f-15*sz/52.f,30*sz/52.f,paper,"?",1,36,selected);return;}
-            int pixels=ImClamp((int)roundf((sz-6)*u),24,256);
+            // One size for every row: the cells grow and shrink with the cursor.
+            int pixels=ImClamp((int)roundf(((id>=1024&&index>=35&&sz<40?sz:96)-6)*u),24,256);
             if(id>=1024 && f.art[index][0]){
                 const char *path=f.art[index];
                 ArenaModIcon *item=nullptr;
                 for(auto &m:arenaModIcons)if(m.size==pixels&&!strcmp(path,m.path)){item=&m;break;}
                 if(!item && budget>0){
                     --budget;
-                    while(pinned[arenaNextMod%84])++arenaNextMod;
-                    item=&arenaModIcons[arenaNextMod++%84];
+                    while(pinned[arenaNextMod%128])++arenaNextMod;
+                    item=&arenaModIcons[arenaNextMod++%128];
                     if(item->icon.tex)Ui_TextureFree(item->icon.tex);
                     item->size=pixels;item->icon={};arenaLoaded=true;
                     snprintf(item->path,sizeof item->path,"%s",path);
@@ -516,6 +517,21 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 char cost[16];snprintf(cost,sizeof cost,"%d",f.dp[index]);
                 label(x+sz*.5f,y+sz-18*step,19*step,f.dim[index]?IM_COL32(255,120,104,255):paper,cost,1,40,!f.dim[index]);
             }
+        };
+        // What tells the chosen cell at a glance: a thick yellow edge and the player's own flag over it.
+        auto halo=[&](float x,float y,float sz){
+            ImVec2 hx[6];
+            hexagon(pt(x,y),(sz*.57f+3)*u,(sz*.5f+3)*u,hx);
+            dl->AddPolyline(hx,6,dark,9*u,ImDrawFlags_Closed);
+            dl->AddPolyline(hx,6,cursor,5.5f*u,ImDrawFlags_Closed);
+        };
+        auto flag=[&](float x,float y,float sz){
+            const float top=y-sz*.5f-21;
+            const ImVec2 v[5]={pt(x-22,top),pt(x+22,top),pt(x+22,top+17),pt(x,top+28),pt(x-22,top+17)};
+            dl->AddConvexPolyFilled(v,5,side?IM_COL32(214,48,52,255):IM_COL32(36,96,200,255));
+            dl->AddPolyline(v,5,dark,5*u,ImDrawFlags_Closed);
+            dl->AddPolyline(v,5,cursor,2.5f*u,ImDrawFlags_Closed);
+            label(x,top,18,paper,side?tr("J2","P2","J2"):tr("J1","P1","J1"),1,40);
         };
         // A portrait under the cursor, or already confirmed: then the cursor shrinks over it and comes back.
         auto pulse=[&](int first,float x,float y,int sz,const Pulse &q){
@@ -664,20 +680,65 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 if((k<n)==(i==a[4])||i<0||i>=n)continue;
                 const int first=dl->VtxBuffer.Size;
                 const float x=gx+250+(i-n*.5f)*pitch+pitch*.5f;
+                if(k==n)halo(x,612,size);
                 chip(i,a[18+i],x-size*.5f,612-size*.5f,k==n,size);
+                if(k==n)flag(x,612,size);
                 if(k==n)pulse(first,x,612,size,beat(side*8,a[5]*7+i,active?OK:ON));
             }
         }else{
-            for(int k=0;k<=n;k++){
-                int i=k<n?k:a[4];
-                if((k<n)==(i==a[4])||i<0||i>=n)continue;
-                int row=i/7,col=i%7;
-                int used=ImMin(7,n-row*7);
-                float x=gx+18+col*66+(7-used)*33+(side?1:-1)*(row-2)*4;
-                float y=476+56*row+28*(5-(n+6)/7);
-                const int first=dl->VtxBuffer.Size;
-                chip(i,a[18+i],x,y,k==n,52);
-                if(k==n)pulse(first,x+26,y+26,52,beat(side*8,a[5]*7+i,active?OK:ON));
+            // The cursor's row is the large one, as in the game's own reel, and grows as the cursor reaches it.
+            static struct {float col,row;int frame;} dock[2];
+            auto &d=dock[side];
+            const int rows=(n+6)/7,cr=a[4]>=0?a[4]/7:-1,cc=a[4]>=0?a[4]%7:-1,now=ImGui::GetFrameCount();
+            if(cr>=0){
+                const float row=(float)(a[5]+cr);
+                if(now-d.frame>1||now<d.frame||fabsf(d.row-row)>1.5f)d.row=row;
+                if(now-d.frame>1||now<d.frame||fabsf(d.col-cc)>1.5f)d.col=(float)cc;
+                const float ease=1.f-powf(.62f,ImMin(4.f,ImGui::GetIO().DeltaTime*60.f));
+                d.row+=(row-d.row)*ease;d.col+=(cc-d.col)*ease;
+                if(fabsf(d.row-row)<.01f)d.row=row;
+                if(fabsf(d.col-cc)<.01f)d.col=(float)cc;
+                d.frame=now;
+            }
+            const float mid=n>21?112.f:120.f,low=rows>4?43.f:rows>3?50.f:56.f;
+            auto near=[](float v){return ImMax(0.f,1.f-fabsf(v));};
+            float high[5],top=613;
+            for(int r=0;r<rows;r++){high[r]=low+(cr<0?0.f:(mid-low)*near(a[5]+r-d.row));top-=high[r]*.5f;}
+            for(int pass=0;pass<2;pass++){ // the one under the cursor last: it grows over the others
+                float y=top;
+                for(int r=0;r<rows;r++){
+                    const float big=cr<0?0.f:near(a[5]+r-d.row),h=high[r];
+                    const int used=ImMin(7,n-r*7);
+                    if(!pass && r==cr){
+                        fill(gx+6,y+6,480,h-12,IM_COL32(8,70,86,120));
+                        fill(gx+6,y+6,480,3,cursor);fill(gx+6,y+h-9,480,3,cursor);
+                    }
+                    float wide[7],total=0;
+                    for(int c=0;c<used;c++){
+                        const float focus=cr<0?0.f:ImMax(near(c-d.col),near((c-d.col)*.5f)*.25f);
+                        wide[c]=(low-5)+big*(50-(low-5)+32*focus);
+                        total+=wide[c]*1.14f+10-5*big;
+                    }
+                    float x=gx+246-total*.5f;
+                    for(int c=0;c<used;c++){
+                        const int i=r*7+c,id=a[18+i],sz=(int)wide[c];
+                        const float step=wide[c]*1.14f+10-5*big,X=x+step*.5f,Y=y+h*.5f+(i==a[4]?4*big:0);
+                        x+=step;
+                        if((i==a[4])!=(pass==1)||id==164||id==162||id<0)continue;
+                        const int first=dl->VtxBuffer.Size;
+                        if(pass)halo(X,Y,wide[c]);
+                        chip(i,id,X-sz*.5f,Y-sz*.5f,pass==1,sz);
+                        if(pass){
+                            flag(X,Y,wide[c]);
+                            pulse(first,X,Y,sz,beat(side*8,a[5]*7+i,active?OK:ON));
+                        }else if(r!=cr){ // the other rows step back
+                            ImVec2 hx[6];
+                            hexagon(pt(X,Y),(sz*.57f+1)*u,(sz*.5f+1)*u,hx);
+                            dl->AddConvexPolyFilled(hx,6,IM_COL32(8,60,70,(int)(70*(1-big))));
+                        }
+                    }
+                    y+=h;
+                }
             }
             if(a[6]>5){
                 float h=270.f*5/a[6];
