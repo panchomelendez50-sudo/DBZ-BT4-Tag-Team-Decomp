@@ -11,6 +11,7 @@
 void PortStages_Init(void); /* reads the manifest (or the BT3_EXTRA_STAGES fallback); once */
 int PortStages_Count(void);
 const char *PortStages_Name(int index); /* the display name of the index-th added map */
+int PortStages_SoundOf(int stage); /* the disc stage whose sound bank the added stage (its id) uses */
 int PortStages_ImagePath(int index, char *out, unsigned size);
 /* Native PNG art. kind0 returns a 64x64 TexEntry, kind1 a SpriteRes preview. */
 unsigned Port_StageArt(int stage, int kind);

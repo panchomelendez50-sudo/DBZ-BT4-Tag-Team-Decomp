@@ -33,6 +33,7 @@ static long sLargest; /* the largest added stage file */
 #define PORT_STAGE_BUF_MAX 0x4000000 /* 64 MB: a larger buffer than the game's is not in its heap (Port_GameBigAlloc) */
 static char sDir[256]; /* the folder the stages are in (plat_extras.c) */
 static char sFiles[PORT_STAGE_MAX][128];
+static int sSoundOf[PORT_STAGE_MAX]; /* the disc stage whose sound bank it uses (maps.txt, third column) */
 
 extern int PortExtras_Dir(const char *kind, const char *env, char *out, unsigned size);
 extern int PortExtras_Scan(const char *dir, const char *ext, char names[][128], int max);
@@ -63,7 +64,7 @@ static char *trim(char *s) {
 }
 
 /* Adds one added stage: its next id, its display name, and the file aliases it needs. */
-static void add_stage(const char *file, const char *name) {
+static void add_stage(const char *file, const char *name, int soundOf) {
     int id, i;
 
     if (gPortExtraStageCount >= PORT_STAGE_MAX) {
@@ -101,6 +102,7 @@ static void add_stage(const char *file, const char *name) {
     id = PORT_STAGE_FIRST + i;
     snprintf(gPortStageNames[i], 64, "%s", name);
     gPortExtraStages[i] = id;
+    sSoundOf[i] = soundOf >= 0 && soundOf < PORT_STAGE_FIRST ? soundOf : 0;
 
     /* Its model: the game asks for a file id of the stage's own, 70000 + n past the start of the second archive
        (battle_load.c, PORT_ADDED_STAGE_FILE), where the disc has nothing. (It used to be 0x171 + stage, which is
@@ -166,7 +168,7 @@ void PortStages_Init(void) {
     snprintf(path, sizeof(path), "%s/maps.txt", sDir);
     fp = fopen(path, "rb");
     while (fp != NULL && fgets(line, sizeof(line), fp) != NULL) {
-        char *bar, *file;
+        char *bar, *file, *sound;
         if (line[0] == '\0' || line[0] == '#' || line[0] == '\n' || line[0] == '\r') {
             continue;
         }
@@ -176,7 +178,12 @@ void PortStages_Init(void) {
         }
         *bar = '\0';
         file = trim(line);
-        add_stage(file, trim(bar + 1));
+        /* "file | name | 15": the third, optional, is the disc stage whose sounds (thunder and the like) it has */
+        sound = strchr(bar + 1, '|');
+        if (sound != NULL) {
+            *sound++ = '\0';
+        }
+        add_stage(file, trim(bar + 1), sound != NULL ? atoi(sound) : 0);
     }
     if (fp != NULL) {
         fclose(fp);
@@ -187,7 +194,7 @@ void PortStages_Init(void) {
         for (k = 0; k < n; k++) {
             char name[64];
             PortExtras_NameFromFile(found[k], name, sizeof(name));
-            add_stage(found[k], name);
+            add_stage(found[k], name, 0);
         }
     }
     if (gPortExtraStageCount > 0) {
@@ -204,6 +211,12 @@ const char *PortStages_Name(int index) {
         return "";
     }
     return gPortStageNames[index];
+}
+
+/* The disc stage whose sound bank an added stage uses: the first one's unless maps.txt says so. */
+int PortStages_SoundOf(int stage) {
+    int i = stage - PORT_STAGE_FIRST;
+    return i >= 0 && i < gPortExtraStageCount ? sSoundOf[i] : 0;
 }
 
 int PortStages_ImagePath(int index,char *out,unsigned size){
