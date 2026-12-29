@@ -1126,6 +1126,7 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
     }
     set_bool(L, "battle", fp->battle && g->battle);
     set_bool(L, "hud_shown", fp->gauges);
+    set_bool(L, "stage_break", g->stageBreak); /* (custom build: the stage is being destroyed) */
     set_bool(L, "online", Port_NetSession() || Port_NetActive() || (Port_TagNetwork()&&!Port_TagLocalBattle()));
     if (Mods_SplitScreen() && (Port_NetSession() || Port_NetActive())) {
         set_int(L, "me", 1);
@@ -1171,6 +1172,7 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
         set_int(L, "blast_max", s->blastMax);
         set_int(L, "max_power", s->maxPower);
         set_bool(L, "powered_up", s->poweredUp);
+        set_bool(L, "blast_out", g->blastOut[side]); /* (custom build) */
         set_int(L, "combo_hits", s->comboHits);
         set_int(L, "combo_damage", s->comboDamage);
         set_int(L, "hud_hits", s->hudHits);

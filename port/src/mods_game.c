@@ -39,6 +39,7 @@ extern int ChrCam_IsCutActive(void GAME_PTR chr);
 extern int Battle_IsSplitScreen(void);
 extern int TagBattle_Active(void),TagBattle_Count(void),TagBattle_ViewActor(void),TagBattle_Target(int actor);
 extern int BattleSide_GetObjId(int side);
+extern int Battle_PortStageBreak(void),BtlScene_PortBlastOut(int objId);
 extern int PortSpectator_Mode(void);
 
 static int sSplitDrawing;
@@ -174,6 +175,10 @@ void PortMods_GameTick(void) {
             }
         }
         sGame.battle = sGame.f[0].found && sGame.f[1].found;
+        if (sGame.battle) {
+            sGame.stageBreak = Battle_PortStageBreak();
+            for (side = 0; side < 2; side++) sGame.blastOut[side] = BtlScene_PortBlastOut(BattleSide_GetObjId(PortMods_ViewActor(side)));
+        }
         sGame.split = sGame.battle && (Battle_IsSplitScreen() || Mods_SplitScreen());
     } else { memset(sNatural,0,sizeof(sNatural)); memset(sPausedCamera,0,sizeof(sPausedCamera)); }
     Mods_Tick();

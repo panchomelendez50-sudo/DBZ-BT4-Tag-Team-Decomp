@@ -81,6 +81,11 @@ static s32 TsMember_Cost(const TsMember *mb) {
     extern int Port_SkinInfo(int code, int field, int fallback);
     return Port_SkinInfo(mb->color, 1, ChrTbl_GetCost(mb->chara));
 }
+/* The same for a fighter not chosen yet: costume code `code` (8 on: a mod's) of `chara`. */
+static s32 TeamSel_CodeCost(s32 code, s32 chara) {
+    extern int Port_SkinInfo(int code, int field, int fallback);
+    return Port_SkinInfo(code, 1, ChrTbl_GetCost(chara));
+}
 #define TS_MEMBER_COST(mb) TsMember_Cost(&(mb))
 #else
 #define TS_MEMBER_COST(mb) ChrTbl_GetCost((mb).chara)
@@ -191,7 +196,16 @@ s32 TeamSel_IsCharaFree(s32 side, s32 chara) {
 #endif
 
 /* DP battle: whether the side's team can still afford `chara`. Always 1 otherwise and for the special cells. */
+#ifdef PORT
+s32 TeamSel_FitsDpCode(s32 side, s32 code, s32 chara);
 s32 TeamSel_FitsDp(s32 side, s32 chara) {
+    return TeamSel_FitsDpCode(side, sTeamSkin[side], chara);
+}
+/* (a mod's fighter: by its own cost) */
+s32 TeamSel_FitsDpCode(s32 side, s32 code, s32 chara) {
+#else
+s32 TeamSel_FitsDp(s32 side, s32 chara) {
+#endif
     TeamSel *w = gTeamSel;
 
     if (w->battleType != 2) {
@@ -200,7 +214,11 @@ s32 TeamSel_FitsDp(s32 side, s32 chara) {
     if (chara == TS_RANDOM || chara == TS_CUSTOM) {
         return 1;
     }
+#ifdef PORT
+    return gTeamSel->side[side]->cost + TeamSel_CodeCost(code, chara) <= w->dpMax;
+#else
     return gTeamSel->side[side]->cost + ChrTbl_GetCost(chara) <= w->dpMax;
+#endif
 }
 
 #ifdef PORT
@@ -408,7 +426,7 @@ void TeamSel_SetTeamTex(s32 side) {
             }
 #endif
             if (gTeamSel->battleType == 2) {
-                gTeamSel->side[side]->cost += ChrTbl_GetCost(id);
+                gTeamSel->side[side]->cost += TS_MEMBER_COST(gTeamSel->side[side]->member[i]);
             }
         }
     }
@@ -1204,6 +1222,7 @@ static int ModernTeamFrame(void){
     for(int i=0;i<2;i++){
         TeamSelSide *side=gTeamSel->side[i];
         ArenaSideFrame *f=frame.p+i;
+        if(gTeamSel->battleType==2)f->dpMax=gTeamSel->dpMax;
         int *a=f->v;
         a[2]=-1;f->skin=f->mod=-1;
         for(int j=0;j<35;j++)a[18+j]=TS_EMPTY;
@@ -1215,7 +1234,7 @@ static int ModernTeamFrame(void){
         f->team=1; f->cursor=side->cur; f->cost=0; f->sets=gTeamSel->plateCount[i];
         f->count=(unsigned)side->memberCount<=5?side->memberCount:0;
         for(int k=0;k<5;k++)f->ids[k]=k<f->count?side->member[k].chara:-1;
-        for(int memberIndex=0;memberIndex<f->count;memberIndex++)if((unsigned)f->ids[memberIndex]<250)f->cost+=ChrTbl_GetCost(f->ids[memberIndex]);
+        for(int memberIndex=0;memberIndex<f->count;memberIndex++)if((unsigned)f->ids[memberIndex]<250)f->cost+=TS_MEMBER_COST(side->member[memberIndex]);
         /* A mod's member: its own portrait, not the one of the fighter it is built on. */
         for(int own=0;own<f->count;own++)if(side->member[own].color>=8){
             f->ids[own]=1024+own;
@@ -1232,8 +1251,12 @@ static int ModernTeamFrame(void){
         if(idx>=total)continue;
         TsCell *c=&gTeamSel->cells[i][idx];
         int ids[TS_CELL_MAX];
-        for(j=0;j<total;j++)ids[j]=gTeamSel->cells[i][j].id;
+        for(j=0;j<total;j++){
+            int own=PortZw_GridAt(i,j); /* (Tag Team has the mods in the grid itself: their own portraits) */
+            ids[j]=own>=0?1024+own:gTeamSel->cells[i][j].id;
+        }
         ArenaVisibleCells(a,ids,total,idx);
+        for(j=0;j<35;j++)if(a[18+j]>=1024)Port_ArenaArtPath(Port_SkinMod(sZwSkin[a[18+j]-1024]),f->art[j]);
         a[0]=1;a[1]=i;a[3]=st==TEAMSEL_ST_DONE?7:st;a[7]=m->plate;f->merged=!Port_NetSession();
         snprintf(f->title,sizeof f->title,"%d / 5    %d DP",side->memberCount,side->cost);
         if(st==TEAMSEL_ST_GRID && c->id>=TS_RANDOM&&c->id<=TS_CUSTOM){f->tile=2+c->id-TS_RANDOM;continue;}
@@ -1277,17 +1300,37 @@ static int ModernTeamFrame(void){
             f->skin=skin;f->mod=mod;f->form=0;
             if(!reelForms){Port_ArenaArtPath(mod,f->art[35]);a[11]=1024;reelForms=1;}
             else for(int formAt=0;formAt<reelForms;formAt++)if(sZwForm[sZwRow[i]*7+sZwCol[i]][formAt]==skin)f->form=formAt;
+            a[54]=TeamSel_CodeCost(code,id);
             a[2]=id;a[8]=PORT_COSTUME(code);a[9]=Port_SkinCostumes(skin);a[10]=reelForms;
             if(!Port_SkinCostumeName(skin,a[8]+1,f->outfit,sizeof f->outfit))Bt4Costume_NameOf(f->outfit,sizeof f->outfit,NULL,0,a[8]);
             continue;
         }
         if((unsigned)id>=250||(id>=TS_RANDOM&&id<=TS_EMPTY))continue;
+        a[54]=ChrTbl_GetCost(id);
         a[2]=id;a[9]=ChrTbl_WrapCostume(id,NULL);
         if(st==TEAMSEL_ST_COLOR && m->color==-2 && Bt4_DamageSlot(id)==-2){a[8]=-2;++a[9];}
         if((st==TEAMSEL_ST_COLOR || st==TEAMSEL_ST_TEAM || st==TEAMSEL_ST_DONE) && m->color>=0 && m->color<8 && m->color<a[9])a[8]=m->color;
         Bt4Costume_NameOf(f->outfit,sizeof f->outfit,gTeamSel->costumeText,id,a[8]);
         a[10]=(c->formCount>0&&c->formCount<=7)?c->formCount:1;
         for(j=0;j<a[10];j++){a[11+j]=c->formCount?c->form[j]:id;if(a[11+j]==id)f->form=j;}
+    }
+    /* Each cell's cost in a DP battle, and which ones the team cannot take, as the game's own chips show them. */
+    for(int who=0;who<2;who++)if(gTeamSel->side[who]){
+        ArenaSideFrame *f=frame.p+who;
+        int st=gTeamSel->side[who]->state;
+        if(st==TEAMSEL_ST_TEAM||st==TEAMSEL_ST_DONE)continue;
+        for(int chipAt=0;chipAt<42;chipAt++){
+            int id=chipAt<35?f->v[18+chipAt]:chipAt-35<f->v[10]?f->v[11+chipAt-35]:-1,code=0;
+            if(id>=1024){
+                int own=chipAt<35?id-1024:sZwRow[who]*7+sZwCol[who];
+                int skin=chipAt<35?(own<sZwCount?sZwSkin[own]:-1):own>=0&&own<sZwCount&&id-1024<sZwForms[own]&&!sTagSelectActive?sZwForm[own][id-1024]:f->skin;
+                if(skin<0)continue;
+                code=PORT_SKIN_CODE(skin,0);id=Port_SkinChara(skin);
+            }
+            if(!TeamSel_IsRealChara(id)||id>=250)continue;
+            if(f->dpMax)f->dp[chipAt]=TeamSel_CodeCost(code,id);
+            f->dim[chipAt]=!TeamSel_IsSkinFree(who,code,id)||!TeamSel_FitsDpCode(who,code,id);
+        }
     }
     return ModernTeamTick(&frame,show&&selecting,gTeamSel->faceState!=TEAMSEL_LOAD_READ && gTeamSel->stageState==TEAMSEL_LOAD_IDLE);
 }
@@ -1687,7 +1730,11 @@ void TeamSel_Draw(void) {
             chara = gTeamSel->side[i]->chip[j / cols][j % cols];
             if (gTeamSel->battleType == 2) {
                 if (TeamSel_IsRealChara(chara)) {
+#ifdef PORT
+                    cost = TeamSel_CodeCost(sZwChipCode[i][j / 7][j % 7], chara);
+#else
                     cost = ChrTbl_GetCost(chara);
+#endif
                 } else {
                     cost = 0;
                 }

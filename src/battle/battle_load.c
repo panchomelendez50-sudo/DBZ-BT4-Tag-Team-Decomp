@@ -278,12 +278,19 @@ s32 BtlLoad_StepStageReload(BtlJob *job) {
     return 0;
 }
 
+/* mi-version, for the script mods (game.stage_break): the stage change with its destruction scene is on. */
+static s32 sStageBreak;
+s32 Battle_PortStageBreak(void) {
+    return sStageBreak && (Battle_GetWork()->flags & BATTLE_FLAG_LOADING);
+}
+
 /* Job: in-battle stage change, with the transition scene and a fade out / in. */
 s32 BtlLoad_StepStageChange(BtlJob *job) {
     BattleRes *res = BATTLE_RES;
 
     switch (job->state) {
     case 0:
+        sStageBreak = 1;
         Battle_GetWork()->flags |= BATTLE_FLAG_LOADING;
         job->state++;
         break;
@@ -355,6 +362,7 @@ s32 BtlLoad_StepStageChange(BtlJob *job) {
         job->state++;
         break;
     case 9:
+        sStageBreak = 0;
         Fade_Start(2, 1, 1.0f);
         BtlJob_Free(job);
         return 1;

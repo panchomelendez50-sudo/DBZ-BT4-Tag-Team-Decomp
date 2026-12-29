@@ -93,6 +93,7 @@ static int Arena_ReadSide(int side,ArenaSideFrame *out) {
             Arena_Art(sZwRoster[side].form[at][i],out->art[35+i]);
             if(sZwRoster[side].form[at][i]==skin)form=i;
         }
+        {extern int Port_SkinInfo(int code,int field,int fallback);a[54]=Port_SkinInfo(PORT_SKIN_CODE(skin,0),1,ChrTbl_GetCost(model));}
         Port_ModGetInfo(mod,&m);
         memcpy(out->name,m.white[0]?m.white:m.name,m.white[0]?sizeof m.white:sizeof m.name);
         memcpy(out->title,m.yellow,sizeof m.yellow);

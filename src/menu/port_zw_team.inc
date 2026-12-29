@@ -207,6 +207,7 @@ static void PortZw_Hover(s32 side, s32 forms) {
 }
 
 extern s32 TeamSel_FitsDp(s32,s32);
+extern s32 TeamSel_FitsDpCode(s32,s32,s32);
 extern s32 TeamSel_IsCharaFree(s32,s32);
 extern s32 TeamSel_IsSkinFree(s32,s32,s32);
 static s32 TeamSel_RandomEligible(s32 side, s32 chara);
@@ -225,7 +226,7 @@ static void PortZw_CostumeFace(s32 side, s32 color) {
 static s32 PortZw_Eligible(s32 side, s32 skin) {
     s32 chara = Port_SkinChara(skin);
 
-    return TeamSel_IsSkinFree(side, PORT_SKIN_CODE(skin, 0), chara) && TeamSel_FitsDp(side, chara);
+    return TeamSel_IsSkinFree(side, PORT_SKIN_CODE(skin, 0), chara) && TeamSel_FitsDpCode(side, PORT_SKIN_CODE(skin, 0), chara);
 }
 
 /* The random entry confirmed: draws one of all the fighters the team can take. A custom one goes to sZwSel, as if

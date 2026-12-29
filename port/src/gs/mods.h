@@ -19,6 +19,8 @@ typedef struct ModsGame {
     int battle;    /* a battle's fighters are there */
     int split;     /* split-screen layout */
     ModsFighter f[2];
+    int stageBreak;  /* the stage is being destroyed: its scene is on */
+    int blastOut[2]; /* a technique's blast of this side is still out */
 } ModsGame;
 
 /* One side's camera as BtlCam_UpdateView is about to build it (src/battle/btl_cam.c). */

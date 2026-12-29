@@ -808,6 +808,21 @@ void BtlScene_CheckStageChange(void) {
     }
 }
 
+#ifdef PORT
+/* mi-version, for the script mods (fighters[n].blast_out): a technique's blast of this fighter is still out. */
+s32 BtlScene_PortBlastOut(s32 objId) {
+    BtlBlastList *list = EftHit_GetList();
+    s32 i;
+
+    for (i = 0; list != NULL && i < list->count; i++) {
+        if (list->rec[i].active != 0 && list->rec[i].objId == objId && (EftHit_GetTaskFlags(i) & 3) == 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 /* Allocates the per-character rate table and sets every rate to 1.0. */
 void BtlScene_InitRates(void) {
     s32 size = gBtlSceneCharCount * sizeof(BtlSceneRate);

@@ -6,6 +6,7 @@ typedef struct {
     int v[56]; int damaged;
     int team, count, cursor, cost, ids[5], sets;
     int skin, mod, form, tile, merged; /* merged: the capsule set and the costume are one step */
+    int dpMax, dp[42]; unsigned char dim[42]; /* a DP battle: its limit and each cell's cost (0 none); cells the team cannot take */
     char name[64], title[40], outfit[48];
     char art[47][700]; /* grid 0..34, forms 35..41, the team's places 42..46 */
 } ArenaSideFrame;

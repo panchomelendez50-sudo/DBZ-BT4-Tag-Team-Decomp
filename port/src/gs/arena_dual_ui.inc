@@ -438,7 +438,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         };
         char buf[128],name[128]={},title[128]={};
         ImU32 rimColor=cursor;
-        auto chip=[&](int index,int id,float x,float y,bool selected,int sz=42){
+        auto picture=[&](int index,int id,float x,float y,bool selected,int sz){
             if(id==164||id==162||id<0)return;
             auto mid=pt(x+sz*.5f,y+sz*.5f);
             const float wide=sz*.57f*u,tall=sz*.5f*u,step=ImClamp(sz/52.f,.7f,1.5f)*u,rim=(selected?3.f:1.f)*step;
@@ -502,6 +502,20 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             }else if(id>=1024)snprintf(buf,sizeof buf,"Z%d",id-1023);
             else snprintf(buf,sizeof buf,"%s",id==161?"?":id==163?"KEY":id==162?"X":"-");
             label(x+sz*.5f,y+sz*.5f-9,16,paper,buf,1,36,selected);
+        };
+        auto chip=[&](int index,int id,float x,float y,bool selected,int sz=42){
+            picture(index,id,x,y,selected,sz);
+            if(index<0||index>=42||id<0||id==164||id==162)return;
+            const float step=ImClamp(sz/52.f,.7f,1.5f);
+            if(f.dim[index]){ // the team cannot take it
+                ImVec2 hx[6];
+                hexagon(pt(x+sz*.5f,y+sz*.5f),(sz*.57f-4*step)*u,(sz*.5f-5*step)*u,hx);
+                dl->AddConvexPolyFilled(hx,6,IM_COL32(6,26,36,165));
+            }
+            if(f.dp[index]>0){
+                char cost[16];snprintf(cost,sizeof cost,"%d",f.dp[index]);
+                label(x+sz*.5f,y+sz-18*step,19*step,f.dim[index]?IM_COL32(255,120,104,255):paper,cost,1,40,!f.dim[index]);
+            }
         };
         // A portrait under the cursor, or already confirmed: then the cursor shrinks over it and comes back.
         auto pulse=[&](int first,float x,float y,int sz,const Pulse &q){
@@ -574,7 +588,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             bevel(pt(base-4,303),pt(base+397,366),10*u,deep);
             for(int k=0;k<5;k++){
                 float x=base+9+k*53;
-                if(f.ids[k]>=0)chip(f.ids[k]>=1024?42+k:0,f.ids[k],x,312,false,46);
+                if(f.ids[k]>=0)chip(42+k,f.ids[k],x,312,false,46);
                 else label(x+23,325,19,paper,k==f.cursor?"+":"–",1,330,k==f.cursor);
                 if(k==f.cursor)fill(x,361,46,3,cursor);
             }
@@ -585,7 +599,8 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 hexagon(pt(base+32+f.cursor*53,335),27*k*u,24*k*u,hx);
                 dl->AddPolyline(hx,6,IM_COL32(255,242,0,(int)(255*(1-q.f*.1f))),4*u,ImDrawFlags_Closed);
             }
-            snprintf(buf,sizeof buf,"%d/5   %d DP",f.count,f.cost);
+            if(f.dpMax)snprintf(buf,sizeof buf,"%d/5  %d/%d DP",f.count,f.cost,f.dpMax);
+            else snprintf(buf,sizeof buf,"%d/5   %d DP",f.count,f.cost);
             label(base+330,324,19,paper,buf,1,112);
         }
         tag(base-4,370,401,48,12);
@@ -606,7 +621,8 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         float gx=single?367:(side?-37:28);
         panel(gx,466,500,294);
         if(lineup){
-            snprintf(buf,sizeof buf,"%s   %d / 5      %d DP",tr("EQUIPO","TEAM","EQUIPE"),f.count,f.cost);
+            if(f.dpMax)snprintf(buf,sizeof buf,"%s   %d / 5      %d / %d DP",tr("EQUIPO","TEAM","EQUIPE"),f.count,f.cost,f.dpMax);
+            else snprintf(buf,sizeof buf,"%s   %d / 5      %d DP",tr("EQUIPO","TEAM","EQUIPE"),f.count,f.cost);
             label(gx+250,482,25,paper,buf,1,460,true);
             for(int k=0;k<5;k++){
                 float x=gx+21+93*k;
@@ -620,7 +636,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     hexagon(pt(x+42,569),45*u,40*u,hx);dl->AddConvexPolyFilled(hx,6,hot?rimColor:IM_COL32(232,251,255,255));
                     hexagon(pt(x+42,569),42*u,37*u,hx);dl->AddConvexPolyFilled(hx,6,IM_COL32(20,110,122,255));
                 }
-                if(f.ids[k]>=0)chip(f.ids[k]>=1024?42+k:0,f.ids[k],x+3,530,hot,78);
+                if(f.ids[k]>=0)chip(42+k,f.ids[k],x+3,530,hot,78);
                 else label(x+42,548,35,paper,k==f.count?"+":"–",1,330,hot);
                 if(hot)slide(first,-4*q.lift*u,-4*q.lift*u);
                 rimColor=cursor;
