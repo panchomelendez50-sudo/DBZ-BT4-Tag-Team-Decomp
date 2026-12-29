@@ -701,13 +701,13 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                 d.frame=now;
             }
             const float mid=n>21?112.f:120.f,low=rows>4?43.f:rows>3?50.f:56.f;
-            auto near=[](float v){return ImMax(0.f,1.f-fabsf(v));};
+            auto closeness=[](float v){return ImMax(0.f,1.f-fabsf(v));};
             float high[5],top=613;
-            for(int r=0;r<rows;r++){high[r]=low+(cr<0?0.f:(mid-low)*near(a[5]+r-d.row));top-=high[r]*.5f;}
+            for(int r=0;r<rows;r++){high[r]=low+(cr<0?0.f:(mid-low)*closeness(a[5]+r-d.row));top-=high[r]*.5f;}
             for(int pass=0;pass<2;pass++){ // the one under the cursor last: it grows over the others
                 float y=top;
                 for(int r=0;r<rows;r++){
-                    const float big=cr<0?0.f:near(a[5]+r-d.row),h=high[r];
+                    const float big=cr<0?0.f:closeness(a[5]+r-d.row),h=high[r];
                     const int used=ImMin(7,n-r*7);
                     if(!pass && r==cr){
                         fill(gx+6,y+6,480,h-12,IM_COL32(8,70,86,120));
@@ -715,7 +715,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     }
                     float wide[7],total=0;
                     for(int c=0;c<used;c++){
-                        const float focus=cr<0?0.f:ImMax(near(c-d.col),near((c-d.col)*.5f)*.25f);
+                        const float focus=cr<0?0.f:ImMax(closeness(c-d.col),closeness((c-d.col)*.5f)*.25f);
                         wide[c]=(low-5)+big*(50-(low-5)+32*focus);
                         total+=wide[c]*1.14f+10-5*big;
                     }
