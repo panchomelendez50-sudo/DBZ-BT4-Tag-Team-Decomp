@@ -53,6 +53,14 @@ s32 Adx_CalcOutVol(s32 ch, s32 vol) {
     return vol;
 }
 
+#ifdef PORT
+/* (mi-version) The output volume (0.1 dB) the game gives its music at Bgm_Play's volume, with the music option as it is
+   now, whatever fade is going on: -129 with the option at 9. For the songs of the script mods (gs/mods.c). */
+s32 Adx_MusicOutVol(void) {
+    return gSaveData != NULL ? Adx_CalcOutVol(ADX_CH_BGM, 0x40) : ADX_OUTVOL_MUTE;
+}
+#endif
+
 /* Converts a -0x40..0x40 pan to the ADXT range: (pan - 1) / 4, i.e. -16..15 with 0 at the centre. */
 s32 Adx_ConvPan(s32 pan) {
     s32 p = ADX_CLAMP(pan, -ADX_PAN_MAX, ADX_PAN_MAX);

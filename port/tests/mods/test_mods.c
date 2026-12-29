@@ -41,6 +41,7 @@ const char *PortSongs_Dir(void) { return "."; }
 void *PortMa_StartAt(const char *path, int loop, double seconds, float volume) { (void)path; (void)loop; (void)seconds; (void)volume; return NULL; }
 void PortMa_Stop(void *handle) { (void)handle; }
 void PortMa_SetVolume(void *handle, float gain) { (void)handle; (void)gain; }
+int Adx_MusicOutVol(void) { return -129; }
 void PortMa_Pause(void *handle, int paused) { (void)handle; (void)paused; }
 void Port_ModPauseMusic(int paused) { (void)paused; }
 void Port_ModMusicDuck(float gain) { (void)gain; }

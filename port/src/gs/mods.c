@@ -889,6 +889,7 @@ extern void Port_ModPauseMusic(int paused);
 extern void Port_ModMusicDuck(float gain);
 extern int Port_GameMusicPaused(void);
 extern int gPortMusicPercent;
+extern int Adx_MusicOutVol(void); /* src/sys/adx.c: the level the game gives its own music, 0.1 dB */
 
 static int l_music(lua_State *L) {
     lua_Integer id;
@@ -945,6 +946,9 @@ static void music_update(void) {
         int wanted = r->want;
 
         if (wanted) {
+            const int out = Adx_MusicOutVol();
+            const float level = out <= -960 ? 0.0f : powf(10.0f, (float)out / 200.0f); /* (as snd_adx.c's player_gain) */
+
             any = 1;
             fade = r->fade;
             sMusBack = r->fadeOut;
@@ -969,7 +973,7 @@ static void music_update(void) {
             target = r->muted ? 0.0f : 1.0f;
             s->step = r->fade > 0.0f ? 1.0f / (r->fade * 60.0f) : 1.0f;
             s->stepOut = r->fadeOut > 0.0f ? 1.0f / (r->fadeOut * 60.0f) : 1.0f;
-            s->vol = r->volume >= 0.0f ? r->volume / 100.0f : vol;
+            s->vol = (r->volume >= 0.0f ? r->volume / 100.0f : vol) * level; /* (a number means the same as the music setting's) */
         } else {
             s->failed[0] = '\0';
         }
