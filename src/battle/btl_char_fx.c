@@ -759,11 +759,30 @@ void BtlFx_UpdateScreenFilter(FxChr *chr) {
 void BtlFx_SpawnBurstReqC(FxChr *chr) {
 #ifdef PORT
     extern s32 BtlVanish_Leave(FxChr *chr);
+    extern s32 BtlVanish_Arrive(FxChr *chr);
+    s32 leaves = BtlChar_TestFxBit(chr, 0xC) || BtlChar_TestFxBit(chr, 0xE);
+    s32 arrives = BtlChar_TestFxBit(chr, 0xD) || BtlChar_TestFxBit(chr, 0xF);
 
-    if ((BtlChar_TestFxBit(chr, 0xC) || BtlChar_TestFxBit(chr, 0xE)) && BtlVanish_Leave(chr)) {
-        return; /* (mi-version: smoke in the place of the lines) */
+    /* (mi-version: a new fighter's own teleport in the place of the lines) */
+    if (arrives && BtlVanish_Arrive(chr)) {
+        arrives = 0;
     }
-#endif
+    if (leaves && BtlVanish_Leave(chr)) {
+        leaves = 0;
+    }
+    if (leaves && BtlChar_TestFxBit(chr, 0xC)) {
+        EftShotFx_Start(chr->objId, 0);
+    }
+    if (arrives && BtlChar_TestFxBit(chr, 0xD)) {
+        EftShotFx_Start(chr->objId, 1);
+    }
+    if (leaves && BtlChar_TestFxBit(chr, 0xE)) {
+        EftShotFx_Start(chr->objId, 2);
+    }
+    if (arrives && BtlChar_TestFxBit(chr, 0xF)) {
+        EftShotFx_Start(chr->objId, 3);
+    }
+#else
     if (BtlChar_TestFxBit(chr, 0xC)) {
         EftShotFx_Start(chr->objId, 0);
     }
@@ -776,6 +795,7 @@ void BtlFx_SpawnBurstReqC(FxChr *chr) {
     if (BtlChar_TestFxBit(chr, 0xF)) {
         EftShotFx_Start(chr->objId, 3);
     }
+#endif
 }
 
 /* Request 0xB: effect 0x15EF18 while moving faster than half the reference speed. */
