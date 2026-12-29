@@ -189,6 +189,7 @@ typedef struct Mod {
     char vanishPartner[64];    /* vanish_partner=@Mod[,costume 1..4]: the after-image it leaves where it teleports from: that model in its last pose */
     int vanishCostume;
     char vanishSound[64];      /* vanish_sound=file.wav (16 bits, in its folder): in the place of the game's teleport sound */
+    int vanishVolume;          /* vanish_volume=percent (1..400) of that sound's loudness, 0 = 100 */
     int vanishSmoke;           /* vanish_smoke=1: a puff of white smoke there in the place of the game's lines */
     int vanishPuff[3];         /* vanish_smoke=amount,size,time: the same, in % of that puff */
     int vanishImage;           /* vanish_image=ticks (30 a second) the after-image of vanish_partner= is seen, 0 = 10 */
@@ -967,6 +968,8 @@ static void read_settings(Mod *m) {
             if (strpbrk(m->vanishSound, "/\\:") != NULL) { /* (a file of its own folder) */
                 m->vanishSound[0] = '\0';
             }
+        } else if (strcmp(line, "vanish_volume") == 0) {
+            m->vanishVolume = atoi(v) < 0 ? 0 : atoi(v) > 400 ? 400 : atoi(v);
         } else if (strcmp(line, "vanish_smoke") == 0) {
             int p[3] = {100, 100, 100}, k, got = sscanf(v, "%d,%d,%d", &p[0], &p[1], &p[2]);
             m->vanishSmoke = atoi(v) != 0;
@@ -1121,6 +1124,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->vanishSound[0] != '\0') {
         fprintf(fp, "vanish_sound=%s\n", m->vanishSound);
+    }
+    if (m->vanishVolume) {
+        fprintf(fp, "vanish_volume=%d\n", m->vanishVolume);
     }
     if (m->vanishSmoke) {
         if (m->vanishPuff[0] == 100 && m->vanishPuff[1] == 100 && m->vanishPuff[2] == 100) {
@@ -14213,6 +14219,9 @@ void Port_SkinVanishSound(int code, int level, int pan) {
         extern void PortSe_StopClip(const char *path);
         PortSe_StopClip(path);
         return;
+    }
+    if (level > 0 && m->vanishVolume > 0) { /* (it may go above 127: PortSe_PlayClip only scales by it) */
+        level = (level * m->vanishVolume + 50) / 100;
     }
     if (level >= 0) {
         static int told;
