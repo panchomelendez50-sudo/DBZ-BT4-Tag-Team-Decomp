@@ -5,6 +5,7 @@
  *   VanishLog_Build    the log of a substitution (vanish_log=1), as a plain drawing that faces the camera
  *   VanishGlow_Build   the fighter turned into a glow (vanish_flash=RRGGBB)
  *   VanishTrail_Build  the thick trail it leaves in the air
+ * The colour of the last two is 0xRRGGBB, with the bolts in them (vanish_bolts=) above: bits 24..27 how many, 28..30 how thick.
  * Points are x (to the right) and y (up) in game units; for the trail x runs along the way and y across it.
  * Corners in triangle strip order; colours with their alpha (0x80 = opaque); `add` adds light.
  */
@@ -181,6 +182,15 @@ static s32 vfFlame(s32 rgb, s32 layer) {
     f32 r = (f32)((rgb >> 16) & 0xFF) * part[layer][0], g = (f32)((rgb >> 8) & 0xFF) * part[layer][1];
     f32 b = (f32)(rgb & 0xFF) * part[layer][2];
 
+    if ((rgb & 0xFF) > ((rgb >> 16) & 0xFF) && (rgb & 0xFF) > ((rgb >> 8) & 0xFF)) { /* a blue one: a deep edge, a light blue middle */
+        static const f32 own[3] = { 0.62f, 0.45f, 0.10f }, sky[3] = { 0.0f, 28.0f, 128.0f };
+
+        r = (f32)((rgb >> 16) & 0xFF) * own[layer];
+        g = (f32)((rgb >> 8) & 0xFF) * own[layer] + sky[layer];
+        g = g > 255.0f ? 255.0f : g;
+        b = (f32)(rgb & 0xFF) * (layer == 2 ? 0.8f : 1.0f);
+        return ((s32)r << 16) | ((s32)g << 8) | (s32)b;
+    }
     return ((s32)r << 16) | ((s32)(g > 255.0f ? 255.0f : g) << 8) | (s32)(b > 255.0f ? 255.0f : b);
 }
 /* a soft patch: `up` stretches it upwards into a flame */
@@ -202,6 +212,46 @@ static s32 vfPuff(VanishQuad *q, f32 x, f32 y, f32 r, f32 up, s32 rgb, f32 alpha
     }
     return 4;
 }
+#define VANISH_BOLT_TICKS 2 /* a bolt keeps its shape this long */
+#define VANISH_BOLT_PARTS 8
+/* One bolt in zigzag, of `parts` lines, from x0, y0 to x1, y1: a wide faint light and a thin bright line over it. `wide`: of the line. */
+static s32 vfBolt(VanishQuad *q, s32 parts, f32 x0, f32 y0, f32 x1, f32 y1, f32 jag, f32 wide, s32 rgb, f32 alpha, u32 *seed) {
+    f32 dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy), nx, ny;
+    f32 px[VANISH_BOLT_PARTS + 1], py[VANISH_BOLT_PARTS + 1];
+    s32 n = 0, i, k, j;
+
+    if (len < 0.001f) {
+        return 0;
+    }
+    nx = -dy / len;
+    ny = dx / len;
+    for (i = 0; i <= parts; i++) {
+        f32 side = i == 0 || i == parts ? 0.0f : (i & 1 ? jag : -jag) * (0.25f + 0.75f * vfRand(seed));
+        f32 v = ((f32)i + (i == 0 || i == parts ? 0.0f : 0.7f * (vfRand(seed) - 0.5f))) / (f32)parts;
+
+        px[i] = x0 + dx * v + nx * side;
+        py[i] = y0 + dy * v + ny * side;
+    }
+    for (k = 0; k < 2; k++) {
+        for (i = 0; i < parts; i++, n++) {
+            f32 ex = px[i + 1] - px[i], ey = py[i + 1] - py[i], el = sqrtf(ex * ex + ey * ey) + 0.0001f;
+
+            for (j = 0; j < 4; j++) {
+                s32 e = j >> 1, at = i + e;
+                /* (thinner towards the ends) */
+                f32 w = wide * (k ? 1.0f : 3.2f) * (at == 0 || at == parts ? 0.25f : 1.0f) * (j & 1 ? 0.5f : -0.5f);
+
+                vfPoint(&q[n], j, px[at] - ey / el * w, py[at] + ex / el * w);
+                vfColor(&q[n], j, k ? 0xE6F2FF : rgb, alpha * (k ? 1.0f : 0.55f));
+            }
+            q[n].add = 1;
+        }
+    }
+    return n;
+}
+#define vfBolts(rgb) (((rgb) >> 24) & 15)
+#define vfBoltWide(rgb) ((f32)(((rgb) >> 28) & 7) * 0.0045f)
+
 /* t: ticks since it began; arrives: 0 it closes at the end, 1 it is open at once. The fighter's middle is at 0, 0. */
 static s32 VanishGlow_Build(VanishQuad *q, f32 t, s32 arrives, f32 tall, s32 rgb, u32 seed) {
     static const f32 wide[3] = { 0.36f, 0.25f, 0.13f }, high[3] = { 0.74f, 0.64f, 0.52f }, light[3] = { 0.95f, 0.9f, 1.0f };
@@ -235,6 +285,14 @@ static s32 VanishGlow_Build(VanishQuad *q, f32 t, s32 arrives, f32 tall, s32 rgb
 
         n += vfPuff(q + n, tall * (a - 0.5f) * (0.5f + 0.5f * u), tall * (0.9f * b - 0.45f + 0.3f * u),
                     tall * (0.10f + 0.07f * c) * (1.0f - 0.6f * u), 1.9f, vfFlame(rgb, 1), 0.85f * out * open);
+    }
+    for (i = 0; i < vfBolts(rgb); i++) { /* over the body, up and down */
+        u32 own = seed * 31u + (u32)i * 7919u + (u32)((s32)t / VANISH_BOLT_TICKS) * 104729u;
+        f32 a = vfRand(&own), b = vfRand(&own), c = vfRand(&own), d = vfRand(&own);
+        f32 side = (i & 1 ? 1.0f : -1.0f) * tall * (0.10f + 0.17f * a), low = tall * (-0.45f + 0.5f * b);
+
+        n += vfBolt(q + n, 5, side, low, side * (0.2f + 1.3f * c), low + tall * (0.38f + 0.22f * d), tall * 0.07f,
+                    tall * vfBoltWide(rgb), rgb, vfClamp(out * 1.6f) * open, &own);
     }
     return n;
 }
@@ -279,6 +337,18 @@ static s32 VanishTrail_Build(VanishQuad *q, f32 t, f32 len, f32 tall, s32 rgb, u
         }
         n += vfPuff(q + n, len * v, tall * (b - 0.5f) * (0.22f + 0.45f * u), tall * (0.11f + 0.08f * c) * (1.0f - 0.7f * u),
                     1.0f, vfFlame(rgb, 1), 0.8f * vfClamp((1.0f - u) * 1.8f));
+    }
+    for (i = 0; i < vfBolts(rgb); i++) { /* along the way, spread over it */
+        u32 own = seed * 31u + (u32)i * 7919u + (u32)((s32)t / VANISH_BOLT_TICKS) * 104729u;
+        f32 a = vfRand(&own), b = vfRand(&own), c = vfRand(&own), u = vfClamp(t / (f32)VANISH_TRAIL_TICKS);
+        f32 part = len * 0.45f < tall * 1.7f ? len * 0.45f : tall * 1.7f, W = tall * 0.17f * (1.0f - 0.7f * u);
+        f32 x = (len - part) * ((f32)i + a) / (f32)vfBolts(rgb);
+
+        if (x + part > len * head) {
+            continue;
+        }
+        n += vfBolt(q + n, VANISH_BOLT_PARTS, x, W * (2.0f * b - 1.0f), x + part, W * (2.0f * c - 1.0f), tall * 0.075f * (1.0f - 0.5f * u),
+                    tall * vfBoltWide(rgb), rgb, vfClamp((1.0f - u) * 2.0f), &own);
     }
     return n;
 }

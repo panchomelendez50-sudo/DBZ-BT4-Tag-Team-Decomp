@@ -222,6 +222,7 @@ extern f32 BtlCharApi_GetHeight(s32 objId);
 extern void BtlCharApi_GetNodePos(s32 objId, s32 node, Vec4 *out);
 
 #ifdef PORT
+extern f32 sqrtf(f32 x);
 #include "battle/vanish_fx.h"
 /* mi-version: the drawings of a new fighter's own teleport (include/battle/vanish_fx.h), one of each per fighter. */
 #define VANISH_ACTORS 8

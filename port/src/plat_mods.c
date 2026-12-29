@@ -195,6 +195,7 @@ typedef struct Mod {
     int vanishImage;           /* vanish_image=ticks (30 a second) the after-image of vanish_partner= is seen, 0 = 10 */
     int vanishLog;             /* vanish_log=1: a drawing of a log stays there for a moment (a ninja's substitution) */
     int vanishFlash;           /* vanish_flash=RRGGBB: it turns into a glow of this colour, with a thick trail to where it appears */
+    int vanishBolts[2];        /* vanish_bolts=count[,thickness 1..7]: small lightning bolts in that glow and trail (1..12, thickness 3) */
     int vanishMute;            /* vanish_mute=1: with its own sound, it does not speak its teleport line over it */
     int vanishNoEvade;         /* vanish_evade=0: the evasions with the guard button stay the game's */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
@@ -982,6 +983,11 @@ static void read_settings(Mod *m) {
             m->vanishLog = atoi(v) != 0;
         } else if (strcmp(line, "vanish_flash") == 0) {
             m->vanishFlash = (int)(strtoul(v, NULL, 16) & 0xFFFFFF);
+        } else if (strcmp(line, "vanish_bolts") == 0) {
+            int k[2] = {0, 3};
+            sscanf(v, "%d,%d", &k[0], &k[1]);
+            m->vanishBolts[0] = k[0] < 0 ? 0 : k[0] > 12 ? 12 : k[0];
+            m->vanishBolts[1] = k[1] < 1 ? 1 : k[1] > 7 ? 7 : k[1];
         } else if (strcmp(line, "vanish_mute") == 0) {
             m->vanishMute = atoi(v) != 0;
         } else if (strcmp(line, "vanish_evade") == 0) {
@@ -1143,6 +1149,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->vanishFlash) {
         fprintf(fp, "vanish_flash=%06X\n", m->vanishFlash);
+    }
+    if (m->vanishBolts[0]) {
+        fprintf(fp, "vanish_bolts=%d,%d\n", m->vanishBolts[0], m->vanishBolts[1]);
     }
     if (m->vanishMute) {
         fprintf(fp, "vanish_mute=1\n");
@@ -14173,8 +14182,14 @@ int Port_SkinVanish(int code) {
            (m->vanishFlash ? 32 : 0) | (m->vanishLog ? 64 : 0);
 }
 
+/* 0xRRGGBB; above it the bolts of vanish_bolts= (bits 24..27 how many, 28..30 how thick), see battle/vanish_fx.h. */
 int Port_SkinVanishFlash(int code) {
-    return (Port_SkinVanish(code) & 32) ? skin_mod((code - 8) / 4)->vanishFlash : 0;
+    Mod *m = (Port_SkinVanish(code) & 32) ? skin_mod((code - 8) / 4) : NULL;
+
+    if (m == NULL) {
+        return 0;
+    }
+    return m->vanishFlash | (m->vanishBolts[0] ? m->vanishBolts[0] << 24 | m->vanishBolts[1] << 28 : 0);
 }
 
 /* 0..2 the amount, size and time of its smoke, in %; 3 the ticks its after-image is seen. */
