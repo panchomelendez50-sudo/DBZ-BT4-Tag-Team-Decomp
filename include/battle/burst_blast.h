@@ -25,6 +25,7 @@ typedef struct BlastCell {
     f32 axis[3];
     f32 speed;
     f32 spin;
+    f32 small; /* what is left of its size when it goes up in fire (burst_zero.h) */
 } BlastCell;
 
 static u8 sBlastCellOf[BLAST_TRIS];
@@ -102,6 +103,11 @@ static void Blast_Build(const s16 *verts, const s16 *tris, s32 count, f32 scale)
         Blast_Unit(sBlastCells[c].axis);
         sBlastCells[c].speed = 40.0f + 65.0f * Blast_Hash(c + 600);
         sBlastCells[c].spin = 0.7f + 1.9f * Blast_Hash(c + 700);
+        {
+            f32 part = Blast_Hash(c + 800);
+
+            sBlastCells[c].small = 0.18f + 0.6f * part * part * part;
+        }
     }
     for (a = 0; a < count; a++) {
         const s16 *t = &tris[a * 15];
@@ -168,6 +174,7 @@ typedef struct BlastPose {
     f32 m[3][3];
     f32 mid[3];
     f32 at[3];
+    f32 size;
 } BlastPose;
 
 static void Blast_Pose(BlastPose *o, s32 cell, s32 back, f32 sec) {
@@ -185,6 +192,7 @@ static void Blast_Pose(BlastPose *o, s32 cell, s32 back, f32 sec) {
     f32 dir[3];
     s32 k;
 
+    o->size = 1.0f;
     o->m[0][0] = n + x * x * q;
     o->m[0][1] = x * y * q - z * s;
     o->m[0][2] = x * z * q + y * s;
@@ -224,7 +232,7 @@ static void Blast_Place(f32 *out, const BlastPose *o, const f32 *p) {
     s32 k;
 
     for (k = 0; k < 3; k++) {
-        d[k] = p[k] - o->mid[k];
+        d[k] = (p[k] - o->mid[k]) * o->size;
     }
     for (k = 0; k < 3; k++) {
         out[k] = o->m[k][0] * d[0] + o->m[k][1] * d[1] + o->m[k][2] * d[2] + o->at[k];

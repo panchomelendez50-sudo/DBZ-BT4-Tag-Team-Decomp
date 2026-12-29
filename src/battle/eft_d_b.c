@@ -73,9 +73,13 @@ extern EftView *gBtlCamView;
 #ifdef PORT
 #include "port_variant.h"
 #include "battle/burst_blast.h"
+#include "battle/burst_zero.h"
 /* The stage being left leads to an added one: the planet breaks up. Kept from EftBurst_Start on, because the
    new stage's file is loaded over the old one's while the scene runs. */
 static s32 sBurstBlast;
+/* ... in fire, the long way: its texture pack has the pictures (burst_zero.h). */
+static s32 sBurstZero;
+#define BURST_BREAK (sBurstZero ? ZERO_BOOM : BLAST_FRAME)
 #endif
 
 /* Draws a particle as a camera-facing quad whose alpha rises and falls over its life. */
@@ -535,7 +539,7 @@ static u64 EftBurst_BlastColor(BlastVtx *v, f32 q) {
    the way the group is would not fit in the display list). The caller has set the state and the texture. */
 static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
     static BlastPose pose[2][BLAST_CELLS];
-    f32 sec = (f32)(gEftBurst->frame - BLAST_FRAME) * (1.0f / 60.0f);
+    f32 sec = (f32)(gEftBurst->frame - BURST_BREAK) * (1.0f / 60.0f);
     f32 heat = Blast_Heat(sec);
     s16 *tris = grp->tris;
     BlastVtx v[3];
@@ -552,6 +556,9 @@ static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
     for (back = 0; back < 2; back++) {
         for (c = 0; c < BLAST_CELLS; c++) {
             Blast_Pose(&pose[back][c], c, back, sec);
+            if (sBurstZero) {
+                pose[back][c].size = sBlastCells[c].small * (back ? 0.8f : 1.0f);
+            }
         }
     }
     for (list = 0; list < 2; list++) {
@@ -581,6 +588,11 @@ static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
                         Blast_Wall(v, o, grp->verts, tri, grp->scale, back, heat, e);
                         for (k = 0; k < 3; k++) {
                             v[k].st[0] = v[k].st[1] = v[k].st[2] = v[k].st[3] = 0.0f;
+                            if (sBurstZero) { /* burnt rock */
+                                v[k].rgb[0] *= 0.62f;
+                                v[k].rgb[1] *= 0.36f;
+                                v[k].rgb[2] *= 0.24f;
+                            }
                         }
                     } else {
                         continue;
@@ -611,6 +623,131 @@ static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
         pkt = out;
     }
     return pkt;
+}
+#endif
+
+#ifdef PORT
+/* One picture of burst_zero.h. */
+static void EftBurst_DrawZeroQuad(ZeroQuad *q, u64 back) {
+    static const f32 corner[4][2] = { { 0.0f, 1.0f }, { 1.0f, 1.0f }, { 0.0f, 0.0f }, { 1.0f, 0.0f } };
+    u64 color = (u64)(u32)q->rgb[0] | ((u64)(u32)q->rgb[1] << 8) | ((u64)(u32)q->rgb[2] << 16) |
+                ((u64)(u32)q->alpha << 24) | 0x3F80000000000000;
+    EftBurstTex *tex = NULL;
+    EftIVec scr[4];
+    u64 *pkt;
+    s32 i;
+
+    if (q->tex >= 0) {
+        for (i = 0; i < 4; i++) {
+            EftFVec v;
+
+            Vec4_Set((Vec4 *)v, q->pos[i][0], q->pos[i][1], q->pos[i][2], 1.0f);
+            Mtx_ProjectPoint((EftScrPos *)scr[i], &gBtlCamView->proj, (Vec4 *)v);
+            if (scr[i][2] <= 0 || scr[i][0] < 0 || scr[i][0] > 0xFFFF || scr[i][1] < 0 || scr[i][1] > 0xFFFF) {
+                return;
+            }
+        }
+        tex = &gEftBurstRes.texPack->tex[q->tex];
+        EftBurst_SetTexture(tex, 0x2D00, 0x2A00);
+    }
+    pkt = Dma_BeginDirect();
+    pkt[0] = 0x1000000000008006;
+    pkt[1] = 0xE;
+    pkt += 2;
+    pkt[0] = 0x1310000E0;
+    pkt[1] = 0x4E; /* ZBUF_1: no depth writes */
+    pkt += 2;
+    pkt[0] = q->add ? 0x48 : 0x44;
+    pkt[1] = 0x42; /* ALPHA_1 */
+    pkt += 2;
+    pkt[0] = q->over ? 0x30000 : 0x50000;
+    pkt[1] = 0x47; /* TEST_1 */
+    pkt += 2;
+    pkt[0] = 0x60;
+    pkt[1] = 0x14; /* TEX1_1: these fill the screen */
+    pkt += 2;
+    pkt[0] = 5;
+    pkt[1] = 8; /* CLAMP_1 */
+    pkt += 2;
+    pkt[0] = tex != NULL ? tex->tex0 | 0x5400400002D00 : 0;
+    pkt[1] = tex != NULL ? 6 : 0xF; /* TEX0_1, or nothing */
+    pkt += 2;
+    if (tex == NULL) {
+        u64 z = q->over ? 1 : back;
+
+        pkt[0] = 0x4400000000008001;
+        pkt[1] = 0x5510;
+        pkt += 2;
+        pkt[0] = 0x46; /* PRIM: blended sprite */
+        pkt[1] = color;
+        pkt += 2;
+        pkt[0] = 0x72007000 | (z << 32);
+        pkt[1] = 0x8E009000 | (z << 32);
+        pkt += 2;
+    } else {
+        pkt[0] = 0x2400000000008001;
+        pkt[1] = 0x10;
+        pkt += 2;
+        pkt[0] = 0x54; /* PRIM: textured, blended triangle strip */
+        pkt[1] = color;
+        pkt += 2;
+        pkt[0] = 0x2400000000008004;
+        pkt[1] = 0x52;
+        pkt += 2;
+        for (i = 0; i < 4; i++) {
+            pkt[0] = (u64)((u32 *)corner[i])[0] | ((u64)((u32 *)corner[i])[1] << 32);
+            pkt[1] = (u64)(u32)scr[i][0] | ((u64)(u32)scr[i][1] << 16) | ((u64)(u32)scr[i][2] << 32);
+            pkt += 2;
+        }
+    }
+    Dma_EndDirect(pkt);
+}
+
+/* The scene from its own camera: the model, then the pictures. The view is put back: it is the battle's. */
+static void EftBurst_DrawZero(EftBurstModel *model) {
+    EftView *view = gBtlCamView;
+    Mtx44 *screen = (Mtx44 *)((u8 *)view + 0x80); /* view2screen (btl_cam.h) */
+    Mtx44 saved = view->proj;
+    ZeroQuad quad[ZERO_QUADS];
+    ZeroView v;
+    Mtx44 m;
+    EftFVec far_;
+    EftIVec scr;
+    u64 *pkt;
+    s32 n;
+    s32 i;
+
+    Zero_View(&v, (f32)gEftBurst->frame);
+    Mtx_StoreIdentity(&m);
+    for (i = 0; i < 3; i++) {
+        m.m[i][0] = v.right[i] * ZERO_LENS;
+        m.m[i][1] = v.down[i] * ZERO_LENS;
+        m.m[i][2] = v.fwd[i];
+        m.m[3][0] -= v.eye[i] * v.right[i] * ZERO_LENS;
+        m.m[3][1] -= v.eye[i] * v.down[i] * ZERO_LENS;
+        m.m[3][2] -= v.eye[i] * v.fwd[i];
+    }
+    Mtx_Mul(&view->proj, screen, &m);
+    EftBurst_DrawModel(model, 0);
+    Vec4_Set((Vec4 *)far_, v.fwd[0] * 120.0f, v.fwd[1] * 120.0f, v.fwd[2] * 120.0f, 1.0f);
+    Mtx_ProjectPoint((EftScrPos *)scr, &view->proj, (Vec4 *)far_);
+    n = Zero_Scene(quad, &v, (f32)gEftBurst->frame);
+    for (i = 0; i < n; i++) {
+        EftBurst_DrawZeroQuad(&quad[i], (u64)(u32)(scr[2] > 0 ? scr[2] : 1));
+    }
+    EftBurst_SetTexture(NULL, 0, 0);
+    pkt = Dma_BeginDirect();
+    pkt[0] = 0x1000000000008002;
+    pkt[1] = 0xE;
+    pkt += 2;
+    pkt[0] = 0;
+    pkt[1] = 0x14; /* TEX1_1 */
+    pkt += 2;
+    pkt[0] = 0;
+    pkt[1] = 8; /* CLAMP_1 */
+    pkt += 2;
+    Dma_EndDirect(pkt);
+    view->proj = saved;
 }
 #endif
 
@@ -760,7 +897,7 @@ void EftBurst_DrawModel(EftBurstModel *model, s32 unused) {
         pkt[1] = 0x43; /* ALPHA_2 */
         pkt += 2;
 #ifdef PORT
-        if (i == 0 && sBurstBlast && gEftBurst->frame >= BLAST_FRAME) {
+        if (i == 0 && sBurstBlast && gEftBurst->frame >= BURST_BREAK) {
             Dma_EndDirect(EftBurst_DrawBlast(pkt, grp, tex));
             continue;
         }
@@ -768,6 +905,11 @@ void EftBurst_DrawModel(EftBurstModel *model, s32 unused) {
         for (t = 0; t < grp->triCount; t++, tri++) {
             vis = 0;
             env = flags & 0x800;
+#ifdef PORT
+            if (i == 0 && sBurstZero) {
+                env = 0;
+            }
+#endif
             for (k = 0; k < 3; k++) {
                 s16 *v = &verts[tri->vtx[k] * 3];
 
@@ -783,6 +925,14 @@ void EftBurst_DrawModel(EftBurstModel *model, s32 unused) {
                 rgba[1] = (tri->col[k][0] >> 8) & 0xFF;
                 rgba[2] = tri->col[k][1] & 0xFF;
                 rgba[3] = (tri->col[k][1] >> 8) & 0xFF;
+#ifdef PORT
+                if (i == 0 && sBurstZero) { /* the picture's own colours, brighter and brighter */
+                    f32 glow = Zero_Glow((f32)gEftBurst->frame);
+
+                    rgba[0] = (s32)(134.0f * glow);
+                    rgba[1] = rgba[2] = (s32)(128.0f * glow);
+                }
+#endif
                 rgbaq[k][0] = (u64)rgba[0] | ((u64)rgba[1] << 8) | ((u64)rgba[2] << 16) | ((u64)rgba[3] << 24) |
                               ((u64)((u32 *)st[k])[2] << 32);
                 if (env) {
@@ -1550,6 +1700,11 @@ void EftBurst_Update(void *task) {
     if (Battle_GetWork()->flags & 0x100) {
         return;
     }
+#ifdef PORT
+    if (sBurstZero) { /* all of its fire is drawn by the frame */
+        goto counted;
+    }
+#endif
     if (gEftBurst->frame == 0) {
         {
             EftTransPart *part = EftBurst_AllocPtcl();
@@ -1666,7 +1821,9 @@ void EftBurst_Update(void *task) {
         }
     }
 #ifdef PORT
-    if (gEftBurst->frame < (sBurstBlast ? BLAST_LENGTH + 1 : 151)) {
+counted:
+    /* (the long one goes on moving under the fade) */
+    if (gEftBurst->frame < (sBurstZero ? ZERO_LENGTH + 90 : sBurstBlast ? BLAST_LENGTH + 1 : 151)) {
 #else
     if (gEftBurst->frame < 151) {
 #endif
@@ -1703,8 +1860,11 @@ void EftBurst_Update(void *task) {
         Snd_PlaySeEx(4, 0x4A, 0x7F, 0x40, -0x352);
     }
 #ifdef PORT
-    if (sBurstBlast && gEftBurst->frame == BLAST_FRAME) {
+    if (sBurstBlast && gEftBurst->frame == BURST_BREAK) {
         Snd_PlaySeEx(4, 0x4A, 0x7F, 0x40, -0x352);
+        if (sBurstZero) {
+            Snd_PlaySeEx(4, 0x47, 0x7F, 0x40, -500);
+        }
     }
 #endif
     if (gEftBurst->frame == 30) {
@@ -1731,6 +1891,13 @@ void EftBurst_Draw(void) {
 
     if (gEftBurstRes.endReq == 0) {
         Gfx_AddDefaultEnv();
+#ifdef PORT
+        if (sBurstZero) {
+            EftBurst_SetTexture(NULL, 0, 0);
+            EftBurst_DrawZero((EftBurstModel *)gEftBurstRes.file2);
+            return;
+        }
+#endif
         EftBurst_DrawModel(gEftBurstRes.file2, 0);
         EftBurst_SetTexture(NULL, 0, 0);
         part = gEftBurst->part;
@@ -1763,13 +1930,14 @@ void EftBurst_Start(void) {
     gEftBurstRes.file1 = BtlScene_GetPackEntry(pack, 1);
 #ifdef PORT
     {
-        extern s32 BtlStage_GetChangeTarget(void);
+        extern s32 Battle_GetStage(void); /* the new one: the old one is gone by now */
         EftBurstModel *planet = (EftBurstModel *)gEftBurstRes.file2;
 
-        sBurstBlast = 0;
-        if (gPortVariant != 0 && BtlStage_GetChangeTarget() >= 0x63 && planet->groupCount > 0) {
+        sBurstBlast = sBurstZero = 0;
+        if (gPortVariant != 0 && Battle_GetStage() >= 0x63 && planet->groupCount > 0) {
             Blast_Build(planet->groups->verts, planet->groups->tris, planet->groups->triCount, planet->groups->scale);
             sBurstBlast = sBlastTris > 0;
+            sBurstZero = sBurstBlast && *(s32 *)gEftBurstRes.file3 >= ZERO_TEXTURES;
         }
     }
 #endif
@@ -1780,7 +1948,7 @@ void EftBurst_Start(void) {
 /* 1 while the transition is in its first 150 frames (the stage swap waits for 0 before fading out). */
 s32 EftBurst_IsBusy(void) {
 #ifdef PORT
-    if (gEftBurst != NULL && gEftBurst->frame < (sBurstBlast ? BLAST_LENGTH : 150)) {
+    if (gEftBurst != NULL && gEftBurst->frame < (sBurstZero ? ZERO_LENGTH : sBurstBlast ? BLAST_LENGTH : 150)) {
 #else
     if (gEftBurst != NULL && gEftBurst->frame < 150) {
 #endif
