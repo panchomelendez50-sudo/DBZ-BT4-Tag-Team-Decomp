@@ -873,7 +873,7 @@ static int l_look(lua_State *L) {
    Optional fade_out = seconds: how long a song no longer asked takes to go, and the battle music to come back (left
    out: fade). */
 #define MODS_MUSIC 4
-typedef struct { int want; char file[128]; double start; int muted; float fade, fadeOut, volume, bgm; } ModsMusicReq;
+typedef struct { int want; char file[128]; double start; int muted; float fade, fadeOut, volume, gain, bgm; } ModsMusicReq;
 typedef struct { void *h; char file[128]; double start; float gain, step, stepOut, vol; int paused; char failed[128]; } ModsMusicSlot;
 static ModsMusicReq sMusReq[MODS_MUSIC];
 static ModsMusicSlot sMus[MODS_MUSIC];
@@ -928,6 +928,9 @@ static int l_music(lua_State *L) {
     r->volume = opt_num(L, 1, "volume", -1.0); /* 0..100 like the music setting; left out: the music setting */
     if (!(r->volume >= 0.0f)) r->volume = -1.0f;
     if (r->volume > 100.0f) r->volume = 100.0f;
+    r->gain = opt_num(L, 1, "gain", 100.0); /* % of that volume, 0..400: over 100 it is louder than the game's own music */
+    if (!(r->gain >= 0.0f)) r->gain = 0.0f;
+    if (r->gain > 400.0f) r->gain = 400.0f;
     r->bgm = opt_num(L, 1, "bgm", 0.0); /* how far the battle music goes down, 0..100 %; 0 = held (paused) */
     if (!(r->bgm > 0.0f)) r->bgm = 0.0f;
     if (r->bgm > 100.0f) r->bgm = 100.0f;
@@ -974,6 +977,11 @@ static void music_update(void) {
             s->step = r->fade > 0.0f ? 1.0f / (r->fade * 60.0f) : 1.0f;
             s->stepOut = r->fadeOut > 0.0f ? 1.0f / (r->fadeOut * 60.0f) : 1.0f;
             s->vol = (r->volume >= 0.0f ? r->volume / 100.0f : vol) * level; /* (a number means the same as the music setting's) */
+            if (r->gain > 100.0f) { /* (raised, but not past the file's own peaks: snd_ma.c lifts it by 1.5 more) */
+                s->vol = fmaxf(s->vol, fminf(s->vol * r->gain / 100.0f, 1.0f / 1.5f));
+            } else {
+                s->vol *= r->gain / 100.0f;
+            }
         } else {
             s->failed[0] = '\0';
         }

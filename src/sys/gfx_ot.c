@@ -87,6 +87,12 @@ void Ot_SetDefaultAlpha(void) {
 void Ot_ResetCursor(void) {
     gOtCur = gOt->buf;
 }
+#ifdef PORT
+/* mi-version: whether `bytes` more of packets fit, with room left for the rest of the frame. */
+s32 Ot_HasRoom(s32 bytes) {
+    return gOtCur != NULL && (u8 *)gOtCur + bytes + 0x10000 < (u8 *)gOt->buf + OT_PRIM_BUF_SIZE;
+}
+#endif
 
 /* Empties the table for the next frame: reselects the three slot pointers, marks every chain empty, rewinds the cursor. Returns 1. */
 /* Cleanup pass 2: the two extra copies are made by cse, not written in the source: each of the three loads

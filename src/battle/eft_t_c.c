@@ -316,8 +316,12 @@ static void vanishStep(void) {
 static void vanishQuads(VanishQuad *q, s32 count, Vec4 *at, Vec4 *right, Vec4 *up, s32 flat) {
     Vec4 pos[4], stq[4], uv[4];
     EftUIVec scr[4], mid[4];
+    extern s32 Ot_HasRoom(s32 bytes);
     s32 i, k, z;
 
+    if (!Ot_HasRoom(count * (s32)sizeof(EftUQuadPkt))) {
+        return;
+    }
     for (k = 0; k < 4; k++) {
         Vec4_Set(&uv[k], 0.0f, 0.0f, 1.0f, 0.0f);
         Vec4_Copy(&pos[k], at);
