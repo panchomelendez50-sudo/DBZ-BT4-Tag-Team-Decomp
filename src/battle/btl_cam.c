@@ -511,6 +511,31 @@ static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
 }
 #endif
 
+#ifdef PORT
+/* (mi-version) Whether the stage holds the view being drawn nearer to this fighter than the script mods asked: the
+   game's own trace (object flag 0x2000000), made from its own camera, does not know. Only for the picture. */
+s32 BtlCam_PortHeldNear(s32 objId) {
+    extern u32 gPortLiveBlanks;
+    extern s32 Port_ModsCamCollide(s32 side);
+    extern s32 BtlChar_TestFlag(void *chr, s32 flag);
+    extern void *BtlChar_FindByObjId(s32 objId);
+    s32 k;
+    void *chr;
+
+    if (gBtlCam == NULL || gBtlCam->cur == NULL) {
+        return 0;
+    }
+    k = gBtlCam->cur->index & 1;
+    if (sPortCollisionObj[k] != objId || sPortCollisionHeld[k] > 0.97f || !sPortCameraPose[k].valid ||
+        sPortCameraPose[k].obj != objId || gPortLiveBlanks - sPortCameraPose[k].blank > 4 ||
+        !Port_ModsCamCollide(sPortCameraPose[k].side)) {
+        return 0;
+    }
+    chr = BtlChar_FindByObjId(objId);
+    return chr != NULL && !BtlChar_TestFlag(chr, 0x12D);
+}
+#endif
+
 /* Turns a battle view's pose into its matrices and optionally loads them for drawing. */
 void BtlCam_BuildView(BtlCamView *view, s32 apply) {
     View_SetTransform(&view->view.world2view, &view->view.world2view2, &view->pos, &view->rot);

@@ -959,6 +959,12 @@ void BtlObj_UpdateView(BtlObj *obj) {
     BtlObjState *state = &obj->state;
     BtlObjMdl *mdl = &obj->mdl;
     BtlObjView *view = obj->state.view;
+#ifdef PORT
+    extern s32 BtlCam_PortHeldNear(s32 objId);
+    const s32 held = obj->type == BTL_OBJ_TYPE_CHARA && BtlCam_PortHeldNear(obj->id);
+#else
+    const s32 held = 0;
+#endif
 
     memset(view, 0, sizeof(BtlObjView));
     view->flags = state->flags;
@@ -968,7 +974,7 @@ void BtlObj_UpdateView(BtlObj *obj) {
             view->flags &= ~BTL_OBJ_FLAG_VISIBLE;
         } else {
             if (!(Battle_GetWork()->flags & 0x2000000000000000) && obj->type == BTL_OBJ_TYPE_CHARA &&
-                (state->flags & BTL_OBJ_FLAG_CHECK_NEAR)) {
+                ((state->flags & BTL_OBJ_FLAG_CHECK_NEAR) || held)) {
                 BtlObjBody *body = &obj->body;
 
                 if (body != NULL) {
@@ -982,6 +988,11 @@ void BtlObj_UpdateView(BtlObj *obj) {
                     ColBox_GetCenter((BtlObjBox *)&box, &center);
                     ColBox_GetHalf((BtlObjBox *)&box, &ext);
                     Vec3_Scale(&ext, &ext, 2.2f);
+                    if (held) { /* (it already fills the picture a little further away) */
+                        ext.x += 3.0f;
+                        ext.y += 3.0f;
+                        ext.z += 3.0f;
+                    }
                     StgAabb_SetEmpty((BtlObjBox *)&box);
                     ColBox_SetCenterHalf((BtlObjBox *)&box, &center, &ext);
                     if (ColBox_ContainsPoint((BtlObjBox *)&box, (Vec4 *)cam.m[3])) {
