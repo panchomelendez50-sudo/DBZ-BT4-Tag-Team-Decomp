@@ -992,12 +992,80 @@ static inline void Fx_FootDust(s32 objId, Vec4 *pos, f32 scale) {
     EftGndDust_SpawnImpact(objId, pos, scale);
 }
 
+#ifdef PORT
+/* mi-version: a river higher than the stage's water. The stage has one level only (its lake); ground of kind 4 well above
+   it is a river too, which is walked on. Returns 1 and its height when the fighter is over one. */
+static s32 sHighHit[10]; /* by object: the game asked for the dust of a landing this frame */
+static s32 BtlFx_HighWater(FxChr *chr, f32 *y) {
+    f32 water;
+
+    if (chr->objId < 0 || chr->objId >= 10 || !(BtlChar_GetPos(chr)->unkD0 & 4) || !BtlStage_GetWaterLevel(&water)) {
+        return 0;
+    }
+    *y = BtlChar_GetPos(chr)->unkB0.y;
+    return *y < water - 100.0f;
+}
+
+/* Its splash when the fighter comes down on it or leaves it fast, and the wake while it flies close over it. */
+static void BtlFx_UpdateHighWater(FxChr *chr) {
+    extern void EftWater_AddHighSplash(s32 objId, Vec4 *pos, f32 y, f32 speed);
+    extern void EftWater_SetHighWake(s32 objId, s32 on, f32 y);
+    static struct {
+        s32 wait, down;
+        f32 velY;
+    } sOf[10];
+    FxPose *pose = BtlChar_GetPos(chr);
+    s32 n = chr->objId, down, over;
+    f32 y, speed;
+    Vec4 pos;
+
+    if (n < 0 || n >= 10) {
+        return;
+    }
+    over = BtlFx_HighWater(chr, &y);
+    EftWater_SetHighWake(n, over, over ? y : 0.0f);
+    down = BtlChar_TestFlag(chr, 0xF) != 0;
+    if (sOf[n].wait > 0) {
+        sOf[n].wait--;
+    }
+    if (over && sOf[n].wait == 0 && !BtlChar_TestFlag(chr, 0x24)) {
+        speed = 0.0f;
+        if (sHighHit[n] || (down && !sOf[n].down && sOf[n].velY > 2.0f)) {
+            speed = sOf[n].velY > 6.0f ? sOf[n].velY : 6.0f; /* (it falls at that; the landing itself has stopped it) */
+        } else if (!down && sOf[n].down && pose->vel.y < -4.0f) {
+            speed = -pose->vel.y;
+        }
+        if (speed > 0.0f) {
+            pos.x = pose->pos.x;
+            pos.y = y;
+            pos.z = pose->pos.z;
+            pos.w = 1.0f;
+            EftWater_AddHighSplash(n, &pos, y, speed);
+            BtlCharSnd_PlayCommon(chr, down || sHighHit[n] ? 0x3A : 0x3B);
+            sOf[n].wait = 12;
+        }
+    }
+    if (over && pose->pos.y - BtlCharApi_GetHeight(n) < y && y < pose->pos.y + BtlCharApi_GetHeight(n) &&
+        Vec3_Length(&pose->vel) > 6.4814806f) { /* (as with flag 0x12, for one that cannot go under) */
+        BtlChar_SetFxBit(chr, 0x19);
+    }
+    sHighHit[n] = 0;
+    sOf[n].down = down;
+    sOf[n].velY = pose->vel.y;
+}
+#endif
+
 void BtlFx_UpdateGroundFx(FxChr *chr) {
     Vec4 a;
     Vec4 b;
     f32 water;
     s32 under;
 
+#ifdef PORT
+    if (BtlFx_HighWater(chr, &water) && (BtlChar_TestFxBit(chr, 0x34) || BtlChar_TestFxBit(chr, 0x35))) {
+        sHighHit[chr->objId] = 1;
+    }
+#endif
     if (BtlChar_GetPos(chr)->unkD0 & 0x30000065) {
         BtlChar_ClearFxBit(chr, 0x2F);
         BtlChar_ClearFxBit(chr, 0x30);
@@ -1080,6 +1148,9 @@ void BtlFx_UpdateWaterFx(FxChr *chr) {
             BtlChar_SetFxBit(chr, 0x19);
         }
     }
+#ifdef PORT
+    BtlFx_UpdateHighWater(chr);
+#endif
     if (BtlChar_IsFxBitNew(chr, 0x19)) {
         EftWater_SetWake(chr->objId, 0);
     }

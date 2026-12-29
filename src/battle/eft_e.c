@@ -576,8 +576,33 @@ void EftSteam_DrawQuad(EftEVec *color, EftEVec *pos, f32 w, f32 h, f32 u0, f32 v
     EftSteam_OtAdd((OtPrim *)p, scr[0].z >> 8, prio);
 }
 
+#ifdef PORT
+/* mi-version: a river higher than the stage's water (BtlFx_HighWater, btl_char_fx.c): its level while something of it
+   is being made. What is made there stays at its height (EftWaterRing_Update). */
+#define EFT_WATER_HIGH 100.0f /* how much higher than the stage's water it is at least */
+static s32 sWaterHighOn;
+static f32 sWaterHighY;
+static struct {
+    s32 on;
+    f32 y;
+} sWaterHighOf[10]; /* by object: where its wake is */
+
+void EftWater_SetHighWake(s32 objId, s32 on, f32 y) {
+    if (objId >= 0 && objId < 10) {
+        sWaterHighOf[objId].on = on;
+        sWaterHighOf[objId].y = y;
+    }
+}
+#endif
+
 /* The stage's water level; always reports success. */
 s32 EftWater_GetSurfaceY(f32 *y) {
+#ifdef PORT
+    if (sWaterHighOn) {
+        *y = sWaterHighY;
+        return 1;
+    }
+#endif
     BtlStage_GetWaterLevel(y);
     return 1;
 }
@@ -681,6 +706,16 @@ s32 EftWater_AddSplashFor(s32 objId, EftEVec pos, u8 kind, f32 speed) {
     }
     return 1;
 }
+
+#ifdef PORT
+/* mi-version: a fighter's splash on a river at height `y`. */
+void EftWater_AddHighSplash(s32 objId, EftEVec *pos, f32 y, f32 speed) {
+    sWaterHighOn = 1;
+    sWaterHighY = y - 3.0f; /* (rings are drawn 4 over the water, and these are not moved later) */
+    EftWater_AddSplashFor(objId, *pos, EFT_WATER_SPLASH_CHAR, speed);
+    sWaterHighOn = 0;
+}
+#endif
 
 /* A full-size splash at a point (called by the stage code, 0x241DB4). Does nothing in split-screen. */
 s32 EftWater_AddSplashAt(EftEVec pos, f32 scale) {
@@ -1069,6 +1104,11 @@ void EftWater_UpdateWakes(void) {
                 if (EftWater_GetSurfaceY(&y)) {
                     pos.y = y + -1.0f;
                 }
+#ifdef PORT
+                if (wake->objId >= 0 && wake->objId < 10 && sWaterHighOf[wake->objId].on) {
+                    pos.y = sWaterHighOf[wake->objId].y - 4.0f;
+                }
+#endif
                 BtlCharApi_GetDir(wake->objId, &dir);
                 Vec3_Scale(&delta, &dir, BtlCharApi_GetSpeed(wake->objId));
                 delta.y = 0.0f;
@@ -2058,7 +2098,11 @@ s32 EftWaterRing_Update(EftWaterRing *ring) {
         }
     }
     if (ring->flags & EFT_WATER_LIVE) {
+#ifdef PORT
+        if (EftWater_GetSurfaceY(&y) && ring->pos.y > y - EFT_WATER_HIGH * 0.5f) { /* (not one on a higher river) */
+#else
         if (EftWater_GetSurfaceY(&y)) {
+#endif
             ring->pos.y = y - 4.0f;
         }
         ring->size += ring->sizeVel;
