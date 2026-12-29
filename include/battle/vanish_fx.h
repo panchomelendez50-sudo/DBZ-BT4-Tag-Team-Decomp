@@ -177,18 +177,19 @@ static s32 VanishLog_Build(VanishQuad *q, f32 t, f32 tall) {
 }
 
 /* ---- the glow and its trail: three layers, from the dark edge of a flame to its light middle ---- */
+#define vfBlue(rgb) (((rgb) & 0xFF) > (((rgb) >> 16) & 0xFF) && ((rgb) & 0xFF) > (((rgb) >> 8) & 0xFF))
 static s32 vfFlame(s32 rgb, s32 layer) {
     static const f32 part[3][3] = { { 1.0f, 0.30f, 0.05f }, { 1.0f, 0.55f, 0.25f }, { 1.0f, 1.0f, 2.6f } };
     f32 r = (f32)((rgb >> 16) & 0xFF) * part[layer][0], g = (f32)((rgb >> 8) & 0xFF) * part[layer][1];
     f32 b = (f32)(rgb & 0xFF) * part[layer][2];
 
-    if ((rgb & 0xFF) > ((rgb >> 16) & 0xFF) && (rgb & 0xFF) > ((rgb >> 8) & 0xFF)) { /* a blue one: a deep edge, a light blue middle */
-        static const f32 own[3] = { 0.62f, 0.45f, 0.10f }, sky[3] = { 0.0f, 28.0f, 128.0f };
+    if (vfBlue(rgb)) { /* a blue one: a deep edge that covers what is behind (light alone is never dark), a light blue middle */
+        static const f32 own[3] = { 0.42f, 0.85f, 0.10f }, sky[3] = { 0.0f, 16.0f, 120.0f }, deep[3] = { 0.55f, 0.95f, 0.75f };
 
         r = (f32)((rgb >> 16) & 0xFF) * own[layer];
-        g = (f32)((rgb >> 8) & 0xFF) * own[layer] + sky[layer];
+        g = (f32)((rgb >> 8) & 0xFF) * own[layer] + sky[layer] * (f32)(rgb & 0xFF) / 255.0f;
         g = g > 255.0f ? 255.0f : g;
-        b = (f32)(rgb & 0xFF) * (layer == 2 ? 0.8f : 1.0f);
+        b = (f32)(rgb & 0xFF) * deep[layer];
         return ((s32)r << 16) | ((s32)g << 8) | (s32)b;
     }
     return ((s32)r << 16) | ((s32)(g > 255.0f ? 255.0f : g) << 8) | (s32)(b > 255.0f ? 255.0f : b);
@@ -208,7 +209,7 @@ static s32 vfPuff(VanishQuad *q, f32 x, f32 y, f32 r, f32 up, s32 rgb, f32 alpha
         }
         vfPoint(&q[i], 2, x, y);
         vfColor(&q[i], 2, rgb, alpha);
-        q[i].add = 1;
+        q[i].add = !vfBlue(rgb);
     }
     return 4;
 }
@@ -276,7 +277,7 @@ static s32 VanishGlow_Build(VanishQuad *q, f32 t, s32 arrives, f32 tall, s32 rgb
                     vfColor(&q[n], e * 2, vfFlame(rgb, i), light[i] * out * vfClamp(s * 2.5f));
                     vfColor(&q[n], e * 2 + 1, vfFlame(rgb, i), 0.0f);
                 }
-                q[n].add = 1;
+                q[n].add = i == 2 || !vfBlue(rgb);
             }
         }
     }
@@ -324,7 +325,7 @@ static s32 VanishTrail_Build(VanishQuad *q, f32 t, f32 len, f32 tall, s32 rgb, u
                     vfColor(&q[n], e * 2, vfFlame(rgb, i), A * vfClamp(v * 5.0f));
                     vfColor(&q[n], e * 2 + 1, vfFlame(rgb, i), 0.0f);
                 }
-                q[n].add = 1;
+                q[n].add = i == 2 || !vfBlue(rgb);
             }
         }
     }
