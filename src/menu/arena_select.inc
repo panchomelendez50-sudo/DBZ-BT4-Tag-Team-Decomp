@@ -203,7 +203,7 @@ void RosterSoloStart(void){
     if(stage<0||stage>80)stage=0;
     ModernTeamStart(1,&stage);rosterSolo=1;
 }
-int RosterSoloShow(int *grid,int count,int *entry,int step,int model,int loading,int slot){
+int RosterSoloShow(int *grid,int count,int *entry,int step,int model,int loading,int slot,int sets){
     static ArenaPairFrame frame;
     if(!arenaOpen)return 0;
     int ready=loading!=2,valid=entry&&grid&&count>0&&count<=165&&(step==0||step==1||step==2||step==5);
@@ -218,7 +218,7 @@ int RosterSoloShow(int *grid,int count,int *entry,int step,int model,int loading
     int first=entry[1]-2,rows=(count+6)/7;
     if(first>rows-5)first=rows-5;
     if(first<0)first=0;
-    a[0]=1;a[1]=slot;a[3]=step;a[4]=idx-first*7;a[5]=entry[1];a[6]=rows;a[7]=entry[5];
+    a[0]=1;a[1]=slot;a[3]=step;a[4]=idx-first*7;a[5]=entry[1];a[6]=rows;a[7]=entry[5];f->sets=sets;
     for(int j=0;j<35;j++)a[18+j]=first*7+j<count?grid[9*(first*7+j)]:164;
     int *cell=grid+9*idx;
     if(!step && cell[0]>=161&&cell[0]<=163)f->tile=2+cell[0]-161;

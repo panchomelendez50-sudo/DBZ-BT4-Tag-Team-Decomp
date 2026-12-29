@@ -413,7 +413,7 @@ static void arenaDraw(const int *a) {
         dl->AddCircleFilled(pt(r+36,y+17),4*u,hit?gold:dim);
         snprintf(buf,sizeof buf,"%s %d",tr("Personal","Custom","Personalizado"),i);
         label(r+53,y+6,19,hit?paper:dim,i?buf:"Normal");
-        snprintf(buf,sizeof buf,"%02d",i+1);label(r+364,y+6,18,hit?paper:dim,buf,1);
+        snprintf(buf,sizeof buf,"%d",i);label(r+364,y+6,18,hit?paper:dim,buf,1);
     }
     label(r+18,top+609,21,a[3]==5?blue:paper,tr("Traje","Outfit","Traje"));
     if(a[9]>0&&a[9]<=12){

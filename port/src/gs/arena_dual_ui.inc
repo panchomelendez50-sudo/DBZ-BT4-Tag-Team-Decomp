@@ -597,6 +597,11 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         if(*title)if(const char *suffix=ImStristr(name,nullptr,title,nullptr)){
             if(suffix>name+1 && suffix[-1]==' ' && !suffix[strlen(title)])name[suffix-name-1]=0;
         }
+        // The presets by their own number: 0 is the fighter as it comes. No count before the menu has set one.
+        auto preset=[&]{
+            const int last=ImMax(a[7],(f.sets>0?f.sets:f.dpMax>0?1:4)-1);
+            if(last>0)snprintf(buf,sizeof buf,"%d / %d",a[7],last);else snprintf(buf,sizeof buf,"0");
+        };
         int active=(a[3]==1||a[3]==65)?1:a[3]==2?2:a[3]==5?3:a[3]==7?4:0;
         float base=side?96:0;
         bool lineup=f.team && (a[3]==6||(a[3]==7&&f.cursor==5));
@@ -826,7 +831,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
                     label(px,y,20,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("PERSONALIZACIÓN","PRESET","PERSONALIZAÇÃO"),1,pw+10,turn);
                     tag(px-pw*.5f,y+24,pw,44,9,turn);
                     if(k)snprintf(buf,sizeof buf,"%d / %d",a[8]+1,ImMax(1,a[9]));
-                    else snprintf(buf,sizeof buf,"%d / %d",a[7]+1,ImMax(a[7]+1,f.sets));
+                    else preset();
                     const int first=dl->VtxBuffer.Size;
                     label(px,y+29,33,paper,buf,1,pw-60);
                     if(focus)letters(first,pt(px,y+46).y,q);
@@ -869,7 +874,7 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
             label(cx,k?y+1:y+4,k?19:15,paper,k?tr("TRAJE","OUTFIT","TRAJE"):tr("PERSONALIZACIÓN","PRESET","PERSONALIZAÇÃO"),1,142,focus);
             if(!arenaFighter(a[2])||f.tile)snprintf(buf,sizeof buf,"—");
             else if(k)snprintf(buf,sizeof buf,"%d / %d",a[8]+1,ImMax(1,a[9]));
-            else snprintf(buf,sizeof buf,"%d / %d",a[7]+1,ImMax(a[7]+1,f.sets));
+            else preset();
             // Which way each one is chosen: the set up and down, the costume left and right.
             bool turns=focus && !f.tile && (k?a[9]>1:f.sets>1);
             const int first=dl->VtxBuffer.Size;

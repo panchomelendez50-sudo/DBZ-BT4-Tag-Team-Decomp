@@ -773,7 +773,7 @@ void SoloSel_UpdateEnd(void) {
  */
 #ifdef PORT
 extern void RosterSoloStart(void),ModernTeamEnd(void);
-extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int);
+extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int,int);
 #endif
 s32 SoloSel_Run(s32 section) {
     s32 result = 1;
@@ -805,7 +805,7 @@ s32 SoloSel_Run(s32 section) {
 #ifdef PORT
         if(!RosterSoloShow((int*)gSoloSel->grid,gSoloSel->gridCount,
             (unsigned)(0)<8?(int*)&SS_CUR:NULL,
-            gSoloSel->endStep?-1:gSoloSel->sel->step,gSoloSel->sel->image,gSoloSel->loadState,0))
+            gSoloSel->endStep?-1:gSoloSel->sel->step,gSoloSel->sel->image,gSoloSel->loadState,0,gSoloSel->customCount))
 #endif
         SoloSel_Draw();
         Font_FlushAll();

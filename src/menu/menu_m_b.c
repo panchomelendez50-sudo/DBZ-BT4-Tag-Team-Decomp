@@ -1155,7 +1155,7 @@ void UbTeamSel_UpdateEnd(void) {
  */
 #ifdef PORT
 extern void RosterSoloStart(void),ModernTeamEnd(void);
-extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int);
+extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int,int);
 #endif
 s32 UbTeamSel_Run(s32 section) {
     s32 result = 1;
@@ -1187,7 +1187,7 @@ s32 UbTeamSel_Run(s32 section) {
 #ifdef PORT
         if(!RosterSoloShow((int*)gUbTeamSel->grid,gUbTeamSel->gridCount,
             (unsigned)(gUbTeamSel->sel->cur)<5?(int*)&UT_CUR:NULL,
-            gUbTeamSel->endStep?-1:gUbTeamSel->sel->step,gUbTeamSel->sel->chara,gUbTeamSel->loadState,gUbTeamSel->sel->cur))
+            gUbTeamSel->endStep?-1:gUbTeamSel->sel->step,gUbTeamSel->sel->chara,gUbTeamSel->loadState,gUbTeamSel->sel->cur,gUbTeamSel->plateCount))
 #endif
         UbTeamSel_Draw();
         Font_FlushAll();

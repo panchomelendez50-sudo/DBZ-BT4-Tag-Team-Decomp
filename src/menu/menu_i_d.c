@@ -1023,7 +1023,7 @@ void EntrySel_UpdateEnd(void) {
  */
 #ifdef PORT
 extern void RosterSoloStart(void),ModernTeamEnd(void);
-extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int);
+extern int ModernTeamBusy(void),RosterSoloShow(int*,int,int*,int,int,int,int,int);
 #endif
 s32 EntrySel_Run(s32 section) {
     s32 result = 1;
@@ -1055,7 +1055,7 @@ s32 EntrySel_Run(s32 section) {
 #ifdef PORT
         if(!RosterSoloShow((int*)gEntrySel->grid,gEntrySel->gridCount,
             (unsigned)(gEntrySel->sel->cur)<8?(int*)&ES_CUR:NULL,
-            gEntrySel->endStep?-1:gEntrySel->sel->step,gEntrySel->sel->image,gEntrySel->loadState,gEntrySel->sel->cur))
+            gEntrySel->endStep?-1:gEntrySel->sel->step,gEntrySel->sel->image,gEntrySel->loadState,gEntrySel->sel->cur,gEntrySel->customCount))
 #endif
         EntrySel_Draw();
         ColorFade_Draw();
