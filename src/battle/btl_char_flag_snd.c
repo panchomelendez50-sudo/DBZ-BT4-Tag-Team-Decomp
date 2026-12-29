@@ -346,6 +346,12 @@ void BtlCharSnd_PlayRequests(void) {
             Voice_Play(owner & 1, req->p.id, vol, pan);
             break;
 #ifdef PORT
+        case 9: { /* (mi-version) a new fighter's own teleport sound; id = its costume code */
+            extern void Port_SkinVanishSound(int code, int level, int pan);
+            BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
+            Port_SkinVanishSound(req->p.id, Snd_ScaleVolume(2, vol), Snd_ScalePan(pan));
+            break;
+        }
         case 8: {
             s32 fallback = req->p.id >> 8;
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
@@ -399,6 +405,17 @@ void BtlCharSnd_PlayCommon(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 3, &pos);
+#ifdef PORT
+    if (id == 0x20) {
+        extern s32 BtlVanish_OwnSound(BtlFlagChr *chr);
+        s32 code = BtlVanish_OwnSound(chr);
+
+        if (code >= 0) {
+            BtlCharSnd_Request(&pos, chr->player, 9, 200.0f, 1500.0f, code);
+            return;
+        }
+    }
+#endif
     BtlCharSnd_Request(&pos, chr->player, 0, 200.0f, 1500.0f, id);
 }
 

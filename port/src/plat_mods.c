@@ -186,6 +186,12 @@ typedef struct Mod {
     float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
                                   that tall and that far in front; for others the partner's model goes up or down to their
                                   hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
+    char vanishPartner[64];    /* vanish_partner=@Mod[,costume 1..4]: the model it leaves where it teleports from (its motion 0) */
+    int vanishCostume;
+    char vanishSound[64];      /* vanish_sound=file.wav (16 bits, in its folder): in the place of the game's teleport sound */
+    int vanishSmoke;           /* vanish_smoke=1: a puff of white smoke there in the place of the game's lines */
+    int vanishMute;            /* vanish_mute=1: with its own sound, it does not speak its teleport line over it */
+    int vanishNoEvade;         /* vanish_evade=0: the evasions with the guard button stay the game's */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
     int clashCostume;          /* (0..3) */
     int clashCamera;           /* clash_camera=: the distance of the rush clash's camera with that partner, per cent (0: 135) */
@@ -943,6 +949,26 @@ static void read_settings(Mod *m) {
                 m->chargeCostume[n] = atoi(c + 1) == 0 ? -1 : (atoi(c + 1) - 1) & 3; /* (0 = the fighter's own costume) */
                 *c = '\0';
             }
+        } else if (strcmp(line, "vanish_partner") == 0) {
+            char *c;
+            snprintf(m->vanishPartner, sizeof(m->vanishPartner), "%.63s", v[0] == '@' ? v + 1 : v);
+            c = strrchr(m->vanishPartner, ',');
+            m->vanishCostume = 0;
+            if (c != NULL) {
+                m->vanishCostume = (atoi(c + 1) - 1) & 3;
+                *c = '\0';
+            }
+        } else if (strcmp(line, "vanish_sound") == 0) {
+            snprintf(m->vanishSound, sizeof(m->vanishSound), "%.63s", v);
+            if (strpbrk(m->vanishSound, "/\\:") != NULL) { /* (a file of its own folder) */
+                m->vanishSound[0] = '\0';
+            }
+        } else if (strcmp(line, "vanish_smoke") == 0) {
+            m->vanishSmoke = atoi(v) != 0;
+        } else if (strcmp(line, "vanish_mute") == 0) {
+            m->vanishMute = atoi(v) != 0;
+        } else if (strcmp(line, "vanish_evade") == 0) {
+            m->vanishNoEvade = atoi(v) == 0;
         } else if (strcmp(line, "clash_partner") == 0) {
             char *c;
             snprintf(m->clashPartner, sizeof(m->clashPartner), "%.63s", v[0] == '@' ? v + 1 : v);
@@ -1075,6 +1101,21 @@ static void write_settings(const Mod *m) {
                 fprintf(fp, j < 12 ? "%g," : "%g\n", m->transCut[k][j]);
             }
         }
+    }
+    if (m->vanishPartner[0] != '\0') {
+        fprintf(fp, "vanish_partner=@%s,%d\n", m->vanishPartner, m->vanishCostume + 1);
+    }
+    if (m->vanishSound[0] != '\0') {
+        fprintf(fp, "vanish_sound=%s\n", m->vanishSound);
+    }
+    if (m->vanishSmoke) {
+        fprintf(fp, "vanish_smoke=1\n");
+    }
+    if (m->vanishMute) {
+        fprintf(fp, "vanish_mute=1\n");
+    }
+    if (m->vanishNoEvade) {
+        fprintf(fp, "vanish_evade=0\n");
     }
     if (m->clashPartner[0] != '\0') {
         fprintf(fp, "clash_partner=@%s,%d\n", m->clashPartner, m->clashCostume + 1);
@@ -14078,6 +14119,54 @@ int Port_SkinClashPartnerFile(int code) {
         return -1;
     }
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->clashCostume, 0, 0);
+}
+
+/* The teleports of a new fighter (vanish_partner=, vanish_sound=, vanish_smoke=, vanish_evade=): 1 it leaves a model,
+   2 smoke, 4 its own sound, 8 not in the evasions with the guard button, 16 its teleport line is not spoken. 0: all as the game has it. */
+int Port_SkinVanish(int code) {
+    Mod *m;
+
+    if (code < 8) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL) {
+        return 0;
+    }
+    return (m->vanishPartner[0] != '\0' ? 1 : 0) | (m->vanishSmoke ? 2 : 0) | (m->vanishSound[0] != '\0' ? 4 : 0) |
+           (m->vanishNoEvade ? 8 : 0) | (m->vanishMute ? 16 : 0);
+}
+
+/* The model file of vanish_partner=, -1 for none. */
+int Port_SkinVanishFile(int code) {
+    Mod *m;
+    int t, sk;
+
+    if (!(Port_SkinVanish(code) & 1)) {
+        return -1;
+    }
+    m = skin_mod((code - 8) / 4);
+    t = mod_by_name(m->vanishPartner);
+    sk = t >= 0 && sMod[t].on && sMod[t].isNew ? skin_of_mod(t) : -1;
+    if (sk < 0) {
+        return -1;
+    }
+    return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->vanishCostume, 0, 0);
+}
+
+/* Plays its vanish_sound= (level < 0: only reads it, before the fight). */
+void Port_SkinVanishSound(int code, int level, int pan) {
+    extern void PortSe_PlayClip(const char *path, int level, int pan);
+    char path[760];
+    Mod *m;
+
+    if (!(Port_SkinVanish(code) & 4)) {
+        return;
+    }
+    m = skin_mod((code - 8) / 4);
+    snprintf(path, sizeof(path), "%s/%s", m->dir, m->vanishSound);
+    PortSe_PlayClip(path, level, pan);
 }
 
 /* The fighter that stands beside a new fighter while a technique charges and fires (charge_partner1..3=@Mod[,costume]):

@@ -833,6 +833,43 @@ static void clashPartnerLoadFile(s32 side, s32 file) {
     }
 }
 
+/*
+ * What a new fighter leaves where it teleports from (mi-version; vanish_partner=, vanish_smoke=, vanish_sound= and
+ * vanish_evade= in its mod.txt). The model appears when the fighter is no longer seen there, plays its motion 0 and comes
+ * down to the ground; it goes away when the motion ends. Not in TAG battles (object slots): there, only smoke and sound.
+ */
+#define VANISH_KEPT 2  /* models, for both sides */
+#define VANISH_WAIT 12 /* frames until it appears if the fighter is still seen there */
+static s32 sVanishRes[VANISH_KEPT] = {-1, -1};
+static s32 sVanishFile[VANISH_KEPT] = {-1, -1};
+static struct {
+    s32 state; /* 0 nothing, 1 waits for the fighter to go, 2 the model is there */
+    s32 res, id, frames;
+    void *obj;
+    f32 ground, fall;
+    Vec4 pos, rot;
+} sVanish[2];
+
+static void vanishLoad(s32 costume) {
+    extern int Port_SkinVanishFile(int code);
+    extern void Port_SkinVanishSound(int code, int level, int pan);
+    extern s32 BtlRes_RequestKept(s32 model);
+    s32 file = Port_SkinVanishFile(costume);
+    s32 i;
+
+    Port_SkinVanishSound(costume, -1, 0);
+    for (i = 0; file >= 0 && i < VANISH_KEPT; i++) {
+        if (sVanishFile[i] == file) {
+            return;
+        }
+        if (sVanishFile[i] < 0) {
+            sVanishFile[i] = file;
+            sVanishRes[i] = BtlRes_RequestKept(file);
+            return;
+        }
+    }
+}
+
 static void clashPartnerLoad(s32 side, s32 costume) {
     extern int Port_SkinClashPartnerFile(int code), Port_SkinChargePartnerFile(int code, int n);
     s32 n;
@@ -848,6 +885,11 @@ void BtlClashPartner_Preload(void) {
     extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
     s32 side, i, k, n, code, forms[8];
 
+    for (i = 0; i < VANISH_KEPT; i++) {
+        sVanishRes[i] = -1;
+        sVanishFile[i] = -1;
+        sVanish[i].state = 0;
+    }
     for (side = 0; side < 2; side++) {
         for (i = 0; i < CLASH_KEPT; i++) {
             sClashRes[side][i] = -1;
@@ -857,8 +899,10 @@ void BtlClashPartner_Preload(void) {
             continue;
         }
         clashPartnerLoad(side, BattleSide_GetStartCostume(side));
+        vanishLoad(BattleSide_GetStartCostume(side));
         for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
             clashPartnerLoad(side, BattleSide_GetMemberCostume(side, i));
+            vanishLoad(BattleSide_GetMemberCostume(side, i));
         }
         for (i = 0; i < BattleSide_GetMemberCount(side) && i < 5; i++) {
             code = BattleSide_GetMemberCostume(side, i);
@@ -866,9 +910,150 @@ void BtlClashPartner_Preload(void) {
             n = code >= 8 ? Port_SkinReachable((code - 8) / 4, forms, 8) : 0;
             for (k = 0; k < n; k++) {
                 clashPartnerLoad(side, 8 + forms[k] * 4 + (code & 3));
+                vanishLoad(8 + forms[k] * 4 + (code & 3));
             }
         }
     }
+}
+
+/* What Port_SkinVanish says for the teleport of the action the fighter is in; 0 = the game's. */
+static s32 vanishKind(FxChr *chr) {
+    extern int Port_SkinVanish(int code);
+    extern s32 BtlAct_HasQueued(FxChr *chr);
+    s32 act = BtlAct_GetCurrent(chr);
+    s32 kind;
+
+    if (BtlMember_GetActive(chr) == NULL) {
+        return 0;
+    }
+    kind = Port_SkinVanish(BtlMember_GetActive(chr)[1]);
+    if (kind == 0 || (act >= 0xEC && act <= 0xFA) || act == 0xFC || act == 0xFF || act == 0x100) {
+        return 0; /* (transformations and member switches, the exchanges of a clash, a skill with its own) */
+    }
+    /* guard button: a step aside, behind the opponent, the vanished dash. The same step leads into some attacks: those
+       have the attack queued already. */
+    if ((kind & 8) && (act == 0x35 || (act >= 0x20 && act <= 0x24 && !BtlAct_HasQueued(chr)))) {
+        return 0;
+    }
+    return kind & ~8;
+}
+
+/* The costume code whose sound it is, -1 = the game's. */
+s32 BtlVanish_OwnSound(FxChr *chr) {
+    return (vanishKind(chr) & 4) ? BtlMember_GetActive(chr)[1] : -1;
+}
+
+/* Whether its teleport line is left out: its own sound is a voice too. */
+s32 BtlVanish_IsMute(FxChr *chr) {
+    return (vanishKind(chr) & 20) == 20;
+}
+
+static void vanishEnd(s32 n) {
+    extern s32 BtlObj_Destroy(s32 id);
+
+    if (sVanish[n].state == 2 && (void *)BtlObj_Get(sVanish[n].id) == sVanish[n].obj) {
+        BtlObj_Destroy(sVanish[n].id);
+    }
+    sVanish[n].state = 0;
+}
+
+/* The fighter starts a teleport; 1 = the game's lines are not wanted. */
+s32 BtlVanish_Leave(FxChr *chr) {
+    extern s32 TagBattle_Active(void);
+    extern void EftGndDust_SpawnSmoke(s32 objId);
+    extern int Port_SkinVanishFile(int code);
+    s32 kind = vanishKind(chr);
+    s32 n = chr->player;
+    s32 file, i;
+
+    if ((kind & 1) && n >= 0 && n < 2 && !TagBattle_Active()) {
+        file = Port_SkinVanishFile(BtlMember_GetActive(chr)[1]);
+        for (i = 0; file >= 0 && i < VANISH_KEPT; i++) {
+            if (sVanishFile[i] == file && sVanishRes[i] >= 0) {
+                vanishEnd(n);
+                sVanish[n].state = 1;
+                sVanish[n].res = sVanishRes[i];
+                sVanish[n].frames = 0;
+                Vec4_Copy(&sVanish[n].pos, &BtlChar_GetObj(chr)->pos);
+                Vec4_Copy(&sVanish[n].rot, &BtlChar_GetObj(chr)->rot);
+                sVanish[n].ground = BtlChar_GetPos(chr)->unkB0.y;
+                break;
+            }
+        }
+    }
+    if (kind & 2) {
+        EftGndDust_SpawnSmoke(chr->objId);
+        return 1;
+    }
+    return 0;
+}
+
+static void vanishUpdate(FxChr *chr) {
+    extern s32 BtlObj_Create(s32 type, void *res, s32 active);
+    extern void *BtlRes_GetSlot(s32 number);
+    extern void BtlObjAnim_PlayModel(FxObj *obj, s32 anim, s32 arg);
+    s32 n = chr->player;
+    FxObj *own;
+    FxObj *obj;
+    f32 dx, dy, dz;
+
+    if (n < 0 || n > 1 || sVanish[n].state == 0) {
+        return;
+    }
+    if (sVanish[n].state == 1) {
+        own = BtlChar_GetObj(chr);
+        dx = own->pos.x - sVanish[n].pos.x;
+        dy = own->pos.y - sVanish[n].pos.y;
+        dz = own->pos.z - sVanish[n].pos.z;
+        if ((own->flags & 2) && dx * dx + dy * dy + dz * dz < 64.0f && ++sVanish[n].frames < VANISH_WAIT) {
+            return;
+        }
+        sVanish[n].state = 0;
+        sVanish[n].id = BtlObj_Create(2, BtlRes_GetSlot(sVanish[n].res), 1);
+        if (sVanish[n].id < 0) {
+            return;
+        }
+        sVanish[n].state = 2;
+        obj = BtlObj_Get(sVanish[n].id);
+        sVanish[n].obj = obj;
+        sVanish[n].fall = 0.0f;
+        sVanish[n].rot.x = 0.0f; /* (upright, whichever way the fighter leaned) */
+        sVanish[n].rot.z = 0.0f;
+        BtlObjAnim_PlayModel(obj, 0, 0);
+        if (obj->anim.head == NULL || *(u8 *)obj->anim.head != 0x61) { /* (the model has no motion 0) */
+            vanishEnd(n);
+            return;
+        }
+        obj->flags &= ~0x60;
+        obj->anim.unk130 = 1;
+    } else {
+        obj = BtlObj_Get(sVanish[n].id);
+        if (obj == NULL || (void *)obj != sVanish[n].obj) {
+            sVanish[n].state = 0;
+            return;
+        }
+        obj->anim.prevFrame = obj->anim.frame;
+        obj->anim.frame += obj->anim.step;
+        if (obj->anim.frame >= obj->anim.end) {
+            vanishEnd(n);
+            return;
+        }
+        if (sVanish[n].pos.y < sVanish[n].ground) { /* (up is negative) */
+            sVanish[n].fall += 0.35f;
+            sVanish[n].pos.y += sVanish[n].fall;
+            if (sVanish[n].pos.y > sVanish[n].ground) {
+                sVanish[n].pos.y = sVanish[n].ground;
+            }
+        }
+    }
+    BtlFxObj_Place(obj, &sVanish[n].pos, &sVanish[n].rot);
+    BtlObj_SaveNodePositions(obj, 0);
+    BtlObjAnim_SamplePose(obj);
+    BtlObjAnim_UpdateEvents(obj);
+    BtlObjPose_CalcMatrices(obj);
+    BtlObj_UpdateChains(obj);
+    BtlObjPose_CalcMatrices(obj);
+    obj->flags &= ~0x2000000;
 }
 
 static s32 clashPartnerOn(FxChr *chr) {
@@ -1335,6 +1520,7 @@ void BtlPartner_Update(FxChr *chr) {
     Vec4 *pos;
 
 #ifdef PORT
+    vanishUpdate(chr);
     clashPartnerFollow(chr);
 #endif
     if (p->active) {

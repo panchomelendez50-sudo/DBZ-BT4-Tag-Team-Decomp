@@ -757,6 +757,13 @@ void BtlFx_UpdateScreenFilter(FxChr *chr) {
 
 /* Requests 0xC..0xF: one-shot effects 0..3 of module 0x180A00. */
 void BtlFx_SpawnBurstReqC(FxChr *chr) {
+#ifdef PORT
+    extern s32 BtlVanish_Leave(FxChr *chr);
+
+    if ((BtlChar_TestFxBit(chr, 0xC) || BtlChar_TestFxBit(chr, 0xE)) && BtlVanish_Leave(chr)) {
+        return; /* (mi-version: smoke in the place of the lines) */
+    }
+#endif
     if (BtlChar_TestFxBit(chr, 0xC)) {
         EftShotFx_Start(chr->objId, 0);
     }

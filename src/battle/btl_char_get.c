@@ -387,6 +387,15 @@ void BtlChar_PlayVoice(BtlCharGetChr *chr, s32 kind) {
     if (chr->voice.timer[kind] > 0) {
         return;
     }
+#ifdef PORT
+    if (kind == 0x1D) { /* (mi-version: vanish_mute= of a new fighter) */
+        extern s32 BtlVanish_IsMute(BtlCharGetChr *chr);
+
+        if (BtlVanish_IsMute(chr)) {
+            return;
+        }
+    }
+#endif
     if (Battle_GetMode() == 1 && kind >= 14) {
         if (kind < 17) {
             return;

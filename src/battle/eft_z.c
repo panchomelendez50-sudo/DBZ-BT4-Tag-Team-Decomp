@@ -1133,6 +1133,40 @@ void EftGndDust_SpawnBurst(s32 objId, f32 scale, f32 bright) {
     }
 }
 
+#ifdef PORT
+/* mi-version (vanish_smoke= of a new fighter): the burst of dust around the whole body, as white smoke. */
+void EftGndDust_SpawnSmoke(s32 objId) {
+    EftGndDustArg arg;
+    s32 i;
+
+    if (gEftGndDust != NULL) {
+        memset(&arg, 0, sizeof(arg));
+        Vec4_Set(V(&arg.pos), 0.0f, 0.0f, 0.0f, 1.0f);
+        Vec4_Set(V(&arg.dir), 0.0f, -1.0f, 0.0f, 1.0f);
+        Vec4_Set(V(&arg.accel), 0.0f, -1.0f, 0.0f, 1.0f);
+        for (i = 0; i < 3; i++) {
+            arg.colA[i] = 0xF0;
+            arg.colB[i] = 0xB0;
+        }
+        arg.colA[3] = 0x80;
+        arg.colB[3] = 8;
+        arg.chr = objId;
+        arg.pool = 1;
+        arg.size = 20;
+        arg.life = 15;
+        arg.fade = 10;
+        arg.spin = 2;
+        arg.bright = 1.0f;
+        arg.scale = BtlScene_GetCharScale(objId);
+        if (1.0f < arg.scale) {
+            arg.scale = 1.0f;
+        }
+        arg.scale *= 1.3f;
+        EftGndDust_Create(&arg, 3);
+    }
+}
+#endif
+
 /* Fighter request 0x35: a ring of dust at a ground point. The normal is not used. */
 void EftGndDust_SpawnLanding(s32 objId, Vec4 *pos, Vec4 *normal, f32 bright) {
     EftGndDustArg arg;

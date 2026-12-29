@@ -79,6 +79,8 @@ typedef struct Voice {
     float fade;                /* 1 = playing; goes down to 0 after a stop */
     int stopping;
     unsigned serial;           /* which start of an effect this voice plays (sHeard) */
+    const int16_t *clip;       /* a mod's own sound (PortSe_PlayClip) instead of the sound chip's memory */
+    int clipPos, clipLen;
 } Voice;
 
 /* Beside the sound chip's memory: room for the clip banks this copy plays in the place of the game's (voice_own_bank). */
@@ -184,6 +186,19 @@ static void decode_block(Voice *v) {
     const uint8_t *p;
     int shift, filter, flags, i;
 
+    if (v->clip != NULL) {
+        v->prev = v->have ? v->buf[27] : 0;
+        v->have = 0;
+        if (v->clipPos >= v->clipLen) {
+            v->ended = 1;
+            return;
+        }
+        for (i = 0; i < 28; i++, v->clipPos++) {
+            v->buf[i] = v->clipPos < v->clipLen ? v->clip[v->clipPos] : 0;
+        }
+        v->have = 28;
+        return;
+    }
     if (v->last || v->pos + 16 > SPU_TOTAL) {
         v->ended = 1;
         v->have = 0;
@@ -474,6 +489,129 @@ static void play(int mask, int id, int volume, int pan, int pitch, int handle,in
     if (getenv("BT3_SND_VERBOSE") != NULL) {
         fprintf(stderr, "se: play bank %d effect %d: %u Hz, volume %d, pan %d, pitch %d, handle %d\n", slot, id, rate, volume, pan, pitch, handle);
     }
+}
+
+/* A mod's own sound (vanish_sound= in its mod.txt): a WAV file of 16 bits, one or two channels (mixed into one), read
+   the first time and kept. It takes a voice of the common effects' bank (slot 2), with their volume and pause. */
+#define CLIPS 16
+#define CLIP_SLOT 2
+#define CLIP_ID 0xE0 /* (the numbers of these for sHeard: above the common bank's own) */
+static struct {
+    char path[760];
+    int16_t *pcm; /* NULL: not such a file */
+    int len, rate;
+} sClips[CLIPS];
+static int sClipCount;
+
+static int clip_of(const char *path) {
+    uint8_t *b;
+    long size, o;
+    FILE *fp;
+    int k, ch = 0, bits = 0, format = 0;
+
+    for (k = 0; k < sClipCount; k++) {
+        if (strcmp(sClips[k].path, path) == 0) {
+            return k;
+        }
+    }
+    if (sClipCount >= CLIPS) {
+        return -1;
+    }
+    k = sClipCount++;
+    snprintf(sClips[k].path, sizeof(sClips[k].path), "%s", path);
+    if ((fp = Port_BankFopen(path, "rb")) == NULL) {
+        return k;
+    }
+    fseek(fp, 0, SEEK_END);
+    size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (size < 44 || size > 4 * 1024 * 1024 || (b = malloc((size_t)size)) == NULL) {
+        fclose(fp);
+        return k;
+    }
+    if (fread(b, 1, (size_t)size, fp) == (size_t)size && memcmp(b, "RIFF", 4) == 0 && memcmp(b + 8, "WAVE", 4) == 0) {
+        for (o = 12; o + 8 <= size;) {
+            uint32_t n = le32(b + o + 4);
+
+            if (n > (uint32_t)(size - o - 8)) {
+                n = (uint32_t)(size - o - 8);
+            }
+            if (memcmp(b + o, "fmt ", 4) == 0 && n >= 16) {
+                format = (int)le16(b + o + 8);
+                ch = (int)le16(b + o + 10);
+                sClips[k].rate = (int)le32(b + o + 12);
+                bits = (int)le16(b + o + 22);
+            } else if (memcmp(b + o, "data", 4) == 0) {
+                int i, c, len;
+
+                if (format != 1 || bits != 16 || ch < 1 || ch > 2 || sClips[k].rate < 4000 || sClips[k].rate > 96000) {
+                    break;
+                }
+                len = (int)(n / 2 / (uint32_t)ch);
+                if ((sClips[k].pcm = malloc((size_t)len * 2 + 2)) != NULL) {
+                    for (i = 0; i < len; i++) {
+                        int s = 0;
+                        for (c = 0; c < ch; c++) {
+                            s += (int16_t)le16(b + o + 8 + 2 * (i * ch + c));
+                        }
+                        sClips[k].pcm[i] = (int16_t)(s / ch);
+                    }
+                    sClips[k].len = len;
+                }
+                break;
+            }
+            o += 8 + (long)n + (long)(n & 1);
+        }
+    }
+    free(b);
+    fclose(fp);
+    if (sClips[k].pcm == NULL) {
+        fprintf(stderr, "bt4: %s: not a WAV file of 16 bits\n", path);
+    }
+    return k;
+}
+
+void PortSe_PlayClip(const char *path, int level, int pan) {
+    int c = clip_of(path), k, pick = -1;
+    double theta;
+    Voice *v;
+
+    if (c < 0 || sClips[c].pcm == NULL || level < 0 || !stream_ready()) {
+        return;
+    }
+    SDL_LockAudioStream(sStream);
+    if (!muted(CLIP_SLOT, CLIP_ID + c, -1)) {
+        for (k = 0; k < VOICES && pick < 0; k++) {
+            if (sVoices[k].on && sVoices[k].clip == sClips[c].pcm) { /* (again: from its start) */
+                pick = k;
+            }
+        }
+        for (k = 0; k < VOICES && pick < 0; k++) {
+            if (!sVoices[k].on) {
+                pick = k;
+            }
+        }
+        if (pick >= 0) {
+            v = &sVoices[pick];
+            memset(v, 0, sizeof(*v));
+            v->bank = CLIP_SLOT;
+            v->owner = -1;
+            v->proximity = 1.0f;
+            v->id = CLIP_ID + c;
+            v->handle = -1;
+            v->clip = sClips[c].pcm;
+            v->clipLen = sClips[c].len;
+            v->step = (double)sClips[c].rate / (double)OUT_RATE;
+            v->fade = 1.0f;
+            theta = (sMono ? 0.5 : (double)pan / 127.0) * 1.5707963267948966;
+            v->gl = (float)(cos(theta) * 1.41421356) * ((float)level / 127.0f) * sBanks[CLIP_SLOT].volume * SE_GAIN(CLIP_SLOT);
+            v->gr = (float)(sin(theta) * 1.41421356) * ((float)level / 127.0f) * sBanks[CLIP_SLOT].volume * SE_GAIN(CLIP_SLOT);
+            v->on = 1;
+            v->serial = ++sSerial;
+            heard(CLIP_SLOT, CLIP_ID + c, pick);
+        }
+    }
+    SDL_UnlockAudioStream(sStream);
 }
 
 /* Stops voices: by bank mask (id < 0, handle < 0), by bank and number, or by handle. */
