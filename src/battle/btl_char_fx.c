@@ -995,6 +995,7 @@ static inline void Fx_FootDust(s32 objId, Vec4 *pos, f32 scale) {
 #ifdef PORT
 /* mi-version: a river higher than the stage's water. The stage has one level only (its lake); ground of kind 4 well above
    it is a river too, which is walked on. Returns 1 and its height when the fighter is over one. */
+#define FX_RIVER_DEEP 7.0f /* its bed is this far under the water that is seen */
 static s32 sHighHit[10]; /* by object: the game asked for the dust of a landing this frame */
 static s32 BtlFx_HighWater(FxChr *chr, f32 *y) {
     f32 water;
@@ -1002,7 +1003,7 @@ static s32 BtlFx_HighWater(FxChr *chr, f32 *y) {
     if (chr->objId < 0 || chr->objId >= 10 || !(BtlChar_GetPos(chr)->unkD0 & 4) || !BtlStage_GetWaterLevel(&water)) {
         return 0;
     }
-    *y = BtlChar_GetPos(chr)->unkB0.y;
+    *y = BtlChar_GetPos(chr)->unkB0.y - FX_RIVER_DEEP;
     return *y < water - 100.0f;
 }
 
@@ -1031,7 +1032,7 @@ static void BtlFx_UpdateHighWater(FxChr *chr) {
     if (over && sOf[n].wait == 0 && !BtlChar_TestFlag(chr, 0x24)) {
         speed = 0.0f;
         if (sHighHit[n] || (down && !sOf[n].down && sOf[n].velY > 2.0f)) {
-            speed = sOf[n].velY > 6.0f ? sOf[n].velY : 6.0f; /* (it falls at that; the landing itself has stopped it) */
+            speed = sOf[n].velY > 12.0f ? sOf[n].velY : 12.0f; /* (it falls at that; the landing itself has stopped it) */
         } else if (!down && sOf[n].down && pose->vel.y < -4.0f) {
             speed = -pose->vel.y;
         }

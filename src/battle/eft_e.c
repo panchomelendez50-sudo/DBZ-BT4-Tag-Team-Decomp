@@ -1,3 +1,6 @@
+#ifdef PORT
+#include <stdio.h>
+#endif
 #include "common.h"
 #include "battle/eft_e.h"
 #include "sys/gfx_ot.h"
@@ -581,6 +584,7 @@ void EftSteam_DrawQuad(EftEVec *color, EftEVec *pos, f32 w, f32 h, f32 u0, f32 v
    is being made. What is made there stays at its height (EftWaterRing_Update). */
 #define EFT_WATER_HIGH 100.0f /* how much higher than the stage's water it is at least */
 static s32 sWaterHighOn;
+static s32 sWaterHighLog, sWaterHighDraw;
 static f32 sWaterHighY;
 static struct {
     s32 on;
@@ -710,10 +714,19 @@ s32 EftWater_AddSplashFor(s32 objId, EftEVec pos, u8 kind, f32 speed) {
 #ifdef PORT
 /* mi-version: a fighter's splash on a river at height `y`. */
 void EftWater_AddHighSplash(s32 objId, EftEVec *pos, f32 y, f32 speed) {
+    s32 made;
+
     sWaterHighOn = 1;
-    sWaterHighY = y - 3.0f; /* (rings are drawn 4 over the water, and these are not moved later) */
-    EftWater_AddSplashFor(objId, *pos, EFT_WATER_SPLASH_CHAR, speed);
+    sWaterHighY = y - 1.0f;
+    made = EftWater_AddSplashFor(objId, *pos, EFT_WATER_SPLASH_CHAR, speed);
     sWaterHighOn = 0;
+    if (sWaterHighLog < 8) { /* (a few lines for the log: heard but not seen in #117) */
+        sWaterHighLog++;
+        sWaterHighDraw = 1;
+        fprintf(stderr, "river splash: obj=%d made=%d task=%d split=%d pos=%.1f %.1f %.1f speed=%.1f height=%.1f count=%d\n",
+                (int)objId, (int)made, gEftDust != NULL, (int)Battle_IsSplitScreen(), pos->x, y, pos->z, speed,
+                BtlCharApi_GetHeight(objId), gEftDust != NULL ? (int)gEftDust->splashCount : -1);
+    }
 }
 #endif
 
@@ -1055,6 +1068,14 @@ void EftWater_Reset(void) {
 
 /* Water task draw. */
 void EftWater_Draw(void) {
+#ifdef PORT
+    if (sWaterHighDraw) {
+        sWaterHighDraw = 0;
+        fprintf(stderr, "river splash draw: flags=%x on=%d ready=%d list=%d cam=%.1f %.1f %.1f\n", (unsigned)gBtlStage->flags,
+                (int)EftStage_IsDrawOn(), (int)BtlStage_IsReady(), gEftDust->splashList[0] != NULL, gBtlCamView->pos.x,
+                gBtlCamView->pos.y, gBtlCamView->pos.z);
+    }
+#endif
     if (!(gBtlStage->flags & 1)) {
         if (EftStage_IsDrawOn()) {
             if (BtlStage_IsReady()) {
@@ -1106,7 +1127,7 @@ void EftWater_UpdateWakes(void) {
                 }
 #ifdef PORT
                 if (wake->objId >= 0 && wake->objId < 10 && sWaterHighOf[wake->objId].on) {
-                    pos.y = sWaterHighOf[wake->objId].y - 4.0f;
+                    pos.y = sWaterHighOf[wake->objId].y - 2.0f;
                 }
 #endif
                 BtlCharApi_GetDir(wake->objId, &dir);
@@ -1118,6 +1139,11 @@ void EftWater_UpdateWakes(void) {
                 }
                 yaw = atan2f(dir.x, dir.z) * 180.0f / 3.14159265f;
                 height = 7.0f * EFT_SCALE(wake->objId, scale);
+#ifdef PORT
+                if (wake->objId >= 0 && wake->objId < 10 && sWaterHighOf[wake->objId].on) {
+                    height = 0.0f; /* (as in EftWater_AddSplash) */
+                }
+#endif
                 if (!(wake->frame & 1)) {
                     for (i = 0; i < 2; i++) {
                         dist = 0.0f;
@@ -1251,6 +1277,11 @@ void EftWater_AddSplash(EftWaterSplash **head, EftWaterSplash **tail, EftEVec po
         splash->state = 2;
         gEftDust->splashCount++;
         height = 7.0f * scale;
+#ifdef PORT
+        if (sWaterHighOn) { /* (they start under the surface, seen through the lake; a river's water hides them) */
+            height = 0.0f;
+        }
+#endif
         yaw = EFT_RANDF() * 360.0f;
         step = 360.0f / sprayA;
         spread = EFT_RANDF() * 0.2f;
