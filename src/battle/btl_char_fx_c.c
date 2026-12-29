@@ -835,18 +835,22 @@ static void clashPartnerLoadFile(s32 side, s32 file) {
 
 /*
  * What a new fighter leaves where it teleports from (mi-version; vanish_partner=, vanish_log=, vanish_smoke=,
- * vanish_flash=, vanish_sound= and vanish_evade= in its mod.txt; the drawings are in eft_t_c.c). The model appears when the fighter is no longer seen there, plays its motion 0 and comes
- * down to the ground; it goes away when the motion ends. Not in TAG battles (object slots): there, only the log, smoke and sound.
+ * vanish_flash=, vanish_sound= and vanish_evade= in its mod.txt; the drawings are in eft_t_c.c). The model is an after-image: it
+ * appears when the fighter is no longer seen there, in the pose it had, see-through, and fades. Its model needs the
+ * fighter's nodes and a motion 0. Not in TAG battles (object slots): there, only the log, smoke and sound.
  */
 #define VANISH_KEPT 2  /* models, for both sides */
 #define VANISH_WAIT 12 /* frames until it appears if the fighter is still seen there */
+#define IMAGE_WAIT 24  /* (an after-image does not appear over the fighter: after this, not at all) */
+#define IMAGE_TICKS 20 /* how long it is seen */
+#define IMAGE_FIX 96   /* how much of it at first, of 128 */
+extern s32 gObjGhost[16];
 static s32 sVanishRes[VANISH_KEPT] = {-1, -1};
 static s32 sVanishFile[VANISH_KEPT] = {-1, -1};
 static struct {
-    s32 state; /* 0 nothing, 1 waits for the fighter to go, 2 the model is there */
+    s32 state; /* 0 nothing, 1 waits for the fighter to go, 2 the after-image is there */
     s32 res, id, frames;
     void *obj;
-    f32 ground, fall;
     Vec4 pos, rot;
 } sVanish[2];
 #define FLASH_WAIT 60 /* frames it can take to appear */
@@ -900,6 +904,9 @@ void BtlClashPartner_Preload(void) {
         sVanishRes[i] = -1;
         sVanishFile[i] = -1;
         sVanish[i].state = 0;
+    }
+    for (i = 0; i < 16; i++) {
+        gObjGhost[i] = 0;
     }
     for (i = 0; i < VANISH_ACTORS; i++) {
         sFlash[i].frames = 0;
@@ -969,6 +976,9 @@ static void vanishEnd(s32 n) {
     if (sVanish[n].state == 2 && (void *)BtlObj_Get(sVanish[n].id) == sVanish[n].obj) {
         BtlObj_Destroy(sVanish[n].id);
     }
+    if (sVanish[n].state == 2) {
+        gObjGhost[sVanish[n].id] = 0;
+    }
     sVanish[n].state = 0;
 }
 
@@ -980,9 +990,15 @@ s32 BtlVanish_Leave(FxChr *chr) {
     extern int Port_SkinVanishFlash(int code);
     extern void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arrives);
     extern f32 BtlCharApi_GetHeight(s32 objId);
+    extern void BtlCharSnd_OwnVanish(FxChr *chr, s32 code);
+    extern void BtlObjPose_Keep(s32 n, FxObj *obj);
     s32 kind = vanishKind(chr);
     s32 n = chr->player;
     s32 file, i;
+
+    if (kind & 4) { /* (whatever left it out of this frame's requests) */
+        BtlCharSnd_OwnVanish(chr, BtlMember_GetActive(chr)[1]);
+    }
 
     if ((kind & 1) && n >= 0 && n < 2 && !TagBattle_Active()) {
         file = Port_SkinVanishFile(BtlMember_GetActive(chr)[1]);
@@ -994,7 +1010,7 @@ s32 BtlVanish_Leave(FxChr *chr) {
                 sVanish[n].frames = 0;
                 Vec4_Copy(&sVanish[n].pos, &BtlChar_GetObj(chr)->pos);
                 Vec4_Copy(&sVanish[n].rot, &BtlChar_GetObj(chr)->rot);
-                sVanish[n].ground = BtlChar_GetPos(chr)->unkB0.y;
+                BtlObjPose_Keep(n, BtlChar_GetObj(chr));
                 break;
             }
         }
@@ -1079,6 +1095,7 @@ static void vanishUpdate(FxChr *chr) {
     extern s32 BtlObj_Create(s32 type, void *res, s32 active);
     extern void *BtlRes_GetSlot(s32 number);
     extern void BtlObjAnim_PlayModel(FxObj *obj, s32 anim, s32 arg);
+    extern void BtlObjPose_Keep(s32 n, FxObj *obj), BtlObjPose_Give(s32 n, FxObj *obj);
     s32 n = chr->player;
     FxObj *obj;
 
@@ -1086,7 +1103,14 @@ static void vanishUpdate(FxChr *chr) {
         return;
     }
     if (sVanish[n].state == 1) {
-        if (vanishStays(chr, &sVanish[n].pos) && ++sVanish[n].frames < VANISH_WAIT) {
+        if (vanishStays(chr, &sVanish[n].pos)) {
+            if (++sVanish[n].frames >= IMAGE_WAIT) {
+                sVanish[n].state = 0;
+            } else { /* (the last pose it is seen in) */
+                Vec4_Copy(&sVanish[n].pos, &BtlChar_GetObj(chr)->pos);
+                Vec4_Copy(&sVanish[n].rot, &BtlChar_GetObj(chr)->rot);
+                BtlObjPose_Keep(n, BtlChar_GetObj(chr));
+            }
             return;
         }
         sVanish[n].state = 0;
@@ -1095,46 +1119,35 @@ static void vanishUpdate(FxChr *chr) {
             return;
         }
         sVanish[n].state = 2;
+        sVanish[n].frames = 0;
         obj = BtlObj_Get(sVanish[n].id);
         sVanish[n].obj = obj;
-        sVanish[n].fall = 0.0f;
-        sVanish[n].rot.x = 0.0f; /* (upright, whichever way the fighter leaned) */
-        sVanish[n].rot.z = 0.0f;
         BtlObjAnim_PlayModel(obj, 0, 0);
         if (obj->anim.head == NULL || *(u8 *)obj->anim.head != 0x61) { /* (the model has no motion 0) */
             vanishEnd(n);
             return;
         }
-        obj->flags &= ~0x60;
+        obj->flags &= ~0x74; /* (no outline, no shadow) */
         obj->anim.unk130 = 1;
+        BtlFxObj_Place(obj, &sVanish[n].pos, &sVanish[n].rot);
+        BtlObjAnim_SamplePose(obj);
+        BtlObjPose_CalcMatrices(obj);
+        BtlObjPose_Give(n, obj);
+        BtlObj_SaveNodePositions(obj, 0);
+        obj->flags &= ~0x2000000;
     } else {
         obj = BtlObj_Get(sVanish[n].id);
         if (obj == NULL || (void *)obj != sVanish[n].obj) {
+            gObjGhost[sVanish[n].id] = 0;
             sVanish[n].state = 0;
             return;
         }
-        obj->anim.prevFrame = obj->anim.frame;
-        obj->anim.frame += obj->anim.step;
-        if (obj->anim.frame >= obj->anim.end) {
+        if (++sVanish[n].frames >= IMAGE_TICKS) {
             vanishEnd(n);
             return;
         }
-        if (sVanish[n].pos.y < sVanish[n].ground) { /* (up is negative) */
-            sVanish[n].fall += 0.35f;
-            sVanish[n].pos.y += sVanish[n].fall;
-            if (sVanish[n].pos.y > sVanish[n].ground) {
-                sVanish[n].pos.y = sVanish[n].ground;
-            }
-        }
     }
-    BtlFxObj_Place(obj, &sVanish[n].pos, &sVanish[n].rot);
-    BtlObj_SaveNodePositions(obj, 0);
-    BtlObjAnim_SamplePose(obj);
-    BtlObjAnim_UpdateEvents(obj);
-    BtlObjPose_CalcMatrices(obj);
-    BtlObj_UpdateChains(obj);
-    BtlObjPose_CalcMatrices(obj);
-    obj->flags &= ~0x2000000;
+    gObjGhost[sVanish[n].id] = IMAGE_FIX * (IMAGE_TICKS - sVanish[n].frames) / IMAGE_TICKS;
 }
 
 static s32 clashPartnerOn(FxChr *chr) {

@@ -186,7 +186,7 @@ typedef struct Mod {
     float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
                                   that tall and that far in front; for others the partner's model goes up or down to their
                                   hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
-    char vanishPartner[64];    /* vanish_partner=@Mod[,costume 1..4]: the model it leaves where it teleports from (its motion 0) */
+    char vanishPartner[64];    /* vanish_partner=@Mod[,costume 1..4]: the after-image it leaves where it teleports from: that model in its last pose */
     int vanishCostume;
     char vanishSound[64];      /* vanish_sound=file.wav (16 bits, in its folder): in the place of the game's teleport sound */
     int vanishSmoke;           /* vanish_smoke=1: a puff of white smoke there in the place of the game's lines */
@@ -14184,6 +14184,14 @@ void Port_SkinVanishSound(int code, int level, int pan) {
     }
     m = skin_mod((code - 8) / 4);
     snprintf(path, sizeof(path), "%s/%s", m->dir, m->vanishSound);
+    if (level >= 0) {
+        static int told;
+
+        if (told < 40) { /* (bt3_log.txt: the first ones) */
+            told++;
+            fprintf(stderr, "bt4: vanish_sound of %s: volume %d of 127\n", m->name, level);
+        }
+    }
     PortSe_PlayClip(path, level, pan);
 }
 

@@ -761,6 +761,44 @@ u32 ObjDraw_SetLight(ObjDrawObj *obj, ObjDrawView *view) {
     return mask;
 }
 
+#ifdef PORT
+/* mi-version: objects drawn see-through, by id: 1..0x7F of 0x80, 0 = as always. The body's two layers are blended by a
+   fixed factor each (ALPHA 0x64: the texture over the picture, 0x62: the shading taken away from it), 0x80 in the game;
+   with the same smaller factor in both it is the finished body over the picture. Its depth is drawn first, so that only
+   the nearest surface is seen. No outline (alpha is not written). */
+s32 gObjGhost[16];
+
+static void objDrawGhost(ObjDrawObj *obj, ObjDrawView *view, s32 fix) {
+    const u32 flags = view->flags;
+
+    BtlObjDraw_SetEnv();
+    ObjGs_AddTexEnv();
+    view->flags = (flags & 0xFF00FFFF) | 0x100000; /* (the pass that writes only depth) */
+    ObjDraw_SetLight(obj, view);
+    Vu1Pkt_LoadProg0();
+    ObjSeam_Transform(obj, view);
+    ObjDraw_DrawParts(obj, view, 0, 0, 0xFFFFFFFF, 1);
+    ObjSeam_Draw(obj, &obj->state, view);
+    view->flags = flags;
+    ObjDraw_SetLight(obj, view);
+    {
+        u32 pkt[16] = {
+            DMA_TAG_CNT | 3, 0, VIF_FLUSHE, VIF_DIRECT | 3,
+            GIF_EOP | 2, 0x10000000, GIF_REG_AD, 0,
+            OBJ_FRAME_REG(0xFF000000), OBJ_FRAME_REG(0xFF000000) >> 32, GS_FRAME_1, 0,
+            0x64, fix, GS_ALPHA_1, 0,
+        };
+
+        ObjGs_AddFrame2Alpha(0xFF000000, ((u64)(u32)fix << 32) | 0x62);
+        Dma_AddData(pkt, sizeof(pkt));
+    }
+    Vu1Pkt_LoadProg0();
+    ObjSeam_Transform(obj, view);
+    ObjDraw_DrawParts(obj, view, 0, 0, 0xFF000000, 1);
+    ObjSeam_Draw(obj, &obj->state, view);
+}
+#endif
+
 /* Draws one object in the current view: texture uploads, the CLUT pass, the lit model and its seams. */
 void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
     ObjDrawState *state = &obj->state;
@@ -774,6 +812,16 @@ void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
     if (!ObjDraw_UsesPackedWarriorTextures(obj->mdl.tex))
 #endif
     ObjDraw_AddClutPass(obj, state, view, (view->flags >> 21) & 1);
+#ifdef PORT
+    {
+        const s32 id = *(s32 *)((u8 *)obj + 0x10); /* (BtlObj.id) */
+
+        if (id >= 0 && id < 16 && gObjGhost[id] > 0) {
+            objDrawGhost(obj, view, gObjGhost[id]);
+            return;
+        }
+    }
+#endif
     BtlObjDraw_SetEnv();
     ObjGs_AddTexEnv();
     mask = ObjDraw_SetLight(obj, view);

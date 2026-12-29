@@ -419,6 +419,23 @@ void BtlCharSnd_PlayCommon(BtlFlagChr *chr, s32 id) {
     BtlCharSnd_Request(&pos, chr->player, 0, 200.0f, 1500.0f, id);
 }
 
+#ifdef PORT
+/* A new fighter's own teleport sound, once a frame; it takes the last place of a full list. */
+void BtlCharSnd_OwnVanish(BtlFlagChr *chr, s32 code) {
+    BtlFlagSndReqList *list = &gBtlChars->snd;
+    Vec4 pos;
+
+    if (BtlCharSnd_IsRequested(chr->player, 9, code)) {
+        return;
+    }
+    BtlCharApi_GetNodePos(chr->objId, 3, &pos);
+    if (!TagBattle_Active() && list->count >= 4) {
+        list->count = 3;
+    }
+    BtlCharSnd_Request(&pos, chr->player, 9, 200.0f, 1500.0f, code);
+}
+#endif
+
 /* The same, heard at full volume anywhere (near = far = 100000). */
 void BtlCharSnd_PlayCommonFar(BtlFlagChr *chr, s32 id) {
     Vec4 pos;

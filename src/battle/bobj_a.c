@@ -1828,6 +1828,51 @@ end:
     Vec4_Copy(&xf->rootPos, (Vec4 *)BtlObj_GetNode(obj, 0)->mtx.m[3]);
 }
 
+#ifdef PORT
+/* mi-version: a pose kept as it is on the stage, node by node, and given to another object whose model has the same
+   nodes (the after-image of a teleport, btl_char_fx_c.c). */
+#define POSE_NODES 128
+static struct {
+    Mtx44 mtx, parent;
+} sPoseKept[2][POSE_NODES];
+static u8 sPoseHas[2][POSE_NODES];
+
+void BtlObjPose_Keep(s32 n, BobjObj *obj) {
+    BobjBone *bone;
+
+    memset(sPoseHas[n], 0, sizeof(sPoseHas[n]));
+    for (bone = obj->mdl.nodes;; bone = (BobjBone *)((u8 *)bone + bone->next)) {
+        BobjPart *part = BtlObj_GetNode(obj, bone->id);
+
+        if (part != NULL && bone->id < POSE_NODES) {
+            sPoseKept[n][bone->id].mtx = part->mtx;
+            sPoseKept[n][bone->id].parent = part->parent;
+            sPoseHas[n][bone->id] = 1;
+        }
+        if (bone->last != 0) {
+            break;
+        }
+    }
+}
+
+void BtlObjPose_Give(s32 n, BobjObj *obj) {
+    BobjBone *bone;
+
+    for (bone = obj->mdl.nodes;; bone = (BobjBone *)((u8 *)bone + bone->next)) {
+        BobjPart *part = BtlObj_GetNode(obj, bone->id);
+
+        if (part != NULL && bone->id < POSE_NODES && sPoseHas[n][bone->id]) {
+            part->mtx = sPoseKept[n][bone->id].mtx;
+            part->parent = sPoseKept[n][bone->id].parent;
+        }
+        if (bone->last != 0) {
+            break;
+        }
+    }
+    Vec4_Copy(&obj->xf.rootPos, (Vec4 *)BtlObj_GetNode(obj, 0)->mtx.m[3]);
+}
+#endif
+
 /* Whether the object has the fighter buffer. */
 s32 BtlObj_HasWork(BobjObj *obj) {
     return obj->work != NULL;
