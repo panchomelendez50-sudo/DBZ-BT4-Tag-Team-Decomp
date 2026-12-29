@@ -299,6 +299,54 @@ template<class Pos> static void arenaTeleport(ImDrawList *dl,Pos pt,int phase,fl
         dl->PopClipRect();
     }
  }
+// A mod's own teleport (vanish_log=, vanish_smoke=, vanish_flash=) with the drawings of the fights, over the model.
+namespace ArenaFx {
+typedef float f32;typedef int s32;typedef unsigned u32;typedef unsigned char u8;
+#define Mathf_SinFast sinf
+#define Mathf_CosFast cosf
+#define EftMath_WrapAngle(a) (a)
+#include "../../../include/battle/vanish_fx.h"
+#undef Mathf_SinFast
+#undef Mathf_CosFast
+#undef EftMath_WrapAngle
+static void quads(ImDrawList *dl,const VanishQuad *q,int n,ImVec2 at,float sx,float sy){
+    const ImVec2 white=dl->_Data->TexUvWhitePixel;
+    for(int i=0;i<n;i++){
+        const unsigned first=dl->_VtxCurrentIdx;
+        dl->PrimReserve(6,4);
+        for(int k:{0,1,2,2,1,3})dl->PrimWriteIdx((ImDrawIdx)(first+k));
+        for(int k=0;k<4;k++)dl->PrimWriteVtx(ImVec2(at.x+q[i].p[k][0]*sx,at.y-q[i].p[k][1]*sy),white,
+            IM_COL32(q[i].c[k][0],q[i].c[k][1],q[i].c[k][2],q[i].c[k][3]*255/128));
+    }
+}
+// phase as arenaTeleport; at: the fighter's middle; outer: -1 its free side is the left, 1 the right. 0 = it has none.
+static bool draw(ImDrawList *dl,int phase,int own,int color,ImVec2 at,float tall,int outer,float u){
+    if(!phase || !(own&(2|32|64)))return false;
+    static VanishQuad q[VANISH_QUADS];
+    const bool in=phase>0;
+    const float t=in?float(phase-1):float(4+phase);
+    if((own&32) && t<VANISH_GLOW_TICKS)quads(dl,q,VanishGlow_Build(q,t,in,tall,color,77u+unsigned(phase)),at,u,u);
+    if((own&32) && in && t<VANISH_TRAIL_TICKS){
+        const float way=tall*.72f; // it comes from its free side
+        quads(dl,q,VanishTrail_Build(q,t,way,tall,color,5u),ImVec2(at.x+outer*way*u,at.y),-outer*u,u);
+    }
+    if((own&64) && in && t<VANISH_LOG_TICKS){
+        const float fall=vfClamp((t-3)/13.f);
+        quads(dl,q,VanishLog_Build(q,t,tall*.8f),ImVec2(at.x+outer*tall*.42f*u,at.y+tall*(.06f+.27f*fall*fall)*u),outer*u,u);
+    }
+    if((own&2) && t<14){
+        u32 seed=31;int n=0;
+        const float age=t/14.f,open=in?1.f:(t+1)/4.f;
+        for(int i=0;i<10;i++){
+            const float a=vfRand(&seed),b=vfRand(&seed),c=vfRand(&seed);
+            n+=vfPuff(q+n,tall*(a-.5f)*(.42f+.45f*age),tall*(.95f*(i+b)/10.f-.48f+.08f*age),
+                tall*(.13f+.06f*c)*(.75f+.5f*age),1.f,0xF0F0F0,.75f*open*(1-age)*(1-age));
+        }
+        quads(dl,q,n,at,u,u);
+    }
+    return true;
+}
+}
 #include "arena_dual_ui.inc"
 static void arenaDraw(const int *a) {
     auto *dl=ImGui::GetBackgroundDrawList();

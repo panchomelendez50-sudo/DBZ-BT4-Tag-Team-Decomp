@@ -614,6 +614,23 @@ void PortSe_PlayClip(const char *path, int level, int pan) {
     SDL_UnlockAudioStream(sStream);
 }
 
+void PortSe_StopClip(const char *path) {
+    int c, k;
+
+    for (c = 0; c < sClipCount && strcmp(sClips[c].path, path) != 0; c++) {
+    }
+    if (c >= sClipCount || sClips[c].pcm == NULL || !stream_ready()) {
+        return;
+    }
+    SDL_LockAudioStream(sStream);
+    for (k = 0; k < VOICES; k++) {
+        if (sVoices[k].on && sVoices[k].clip == sClips[c].pcm) {
+            sVoices[k].stopping = 1;
+        }
+    }
+    SDL_UnlockAudioStream(sStream);
+}
+
 /* Stops voices: by bank mask (id < 0, handle < 0), by bank and number, or by handle. */
 static void stop(int mask, int id, int handle) {
     int k;

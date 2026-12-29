@@ -71,6 +71,7 @@ static void Arena_Stop(void) {
     if(!arenaOpen)return;
     Arena_Publish(NULL);
     Arena_VisualBegin();
+    Mm_ArenaGhost(0,0);Mm_ArenaGhost(1,0);
     Mm_ViewClose(); gArenaViewer=0;
     gArenaStage=-1; gArenaHide=0;
     if(arenaOwnBank)Snd_UnloadBank(4);
@@ -156,7 +157,7 @@ static void Arena_Tick(void) {
     Arena_Publish(a);
 }
 static void Arena_Model(void) {
-    if(mapActive){Map_Draw();return;}
+    if(mapActive){Mm_ArenaGhost(0,0);Mm_ArenaGhost(1,0);Map_Draw();return;}
     if(arenaDual){Arena_DrawPair();return;}
     if(arenaKey<0 || !arenaReady)return;
     int id=(arenaShownKey-0x71000)/32;
@@ -194,7 +195,7 @@ int ModernTeamTick(ArenaPairFrame *f,int show,int ready){
     Arena_TickPair();rosterTeams=NULL;
     return arenaShow ? (gArenaStage<0?1:2):0;
 }
-void ModernTeamDraw(void){if(mapActive){Map_Draw();return;}rosterTeamInput=1;Arena_DrawPair();rosterTeamInput=0;}
+void ModernTeamDraw(void){if(mapActive){Mm_ArenaGhost(0,0);Mm_ArenaGhost(1,0);Map_Draw();return;}rosterTeamInput=1;Arena_DrawPair();rosterTeamInput=0;}
 
 /* Single entrant screens use the same nine-word grid cells. Read a snapshot
    only. Keep their item dialogs, team management and end sequence native. */

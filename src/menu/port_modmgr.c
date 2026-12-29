@@ -1708,6 +1708,22 @@ void Mm_MapDraw(int tick){
     Mm_TexReset();
 }
 
+/* Draws one of the pair see-through (gObjGhost, gfxm_d_c.c): 1..0x7F of 0x80, 0 = as always. */
+void Mm_ArenaGhost(int side, int fix) {
+    extern s32 gObjGhost[16];
+    static s32 was[2] = {-1, -1};
+    s32 id = side ? sMmExtra[0].obj : gChrView != NULL && gChrView->cur != NULL ? gChrView->cur->obj : -1;
+
+    if (was[side] >= 0) {
+        gObjGhost[was[side]] = 0;
+        was[side] = -1;
+    }
+    if (fix > 0 && id >= 0 && id < 16) {
+        gObjGhost[id] = fix;
+        was[side] = id;
+    }
+}
+
 void Mm_ViewPairDraw(const f32 *place0, f32 yaw0, const f32 *place1, f32 yaw1) {
     f32 dist;
     f32 fy;

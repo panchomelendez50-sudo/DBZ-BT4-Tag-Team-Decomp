@@ -580,7 +580,11 @@ static void arenaDrawPair(const ArenaPairFrame &pair){
         dl->AddLine(q(397,4),q(310,462),IM_COL32(12,44,51,255),9*u);
         dl->AddLine(q(397,4),q(310,462),IM_COL32(215,248,234,255),6*u);
     
-        arenaTeleport(dl,p,a[55],single?720:(side?905:535),280,114,0,side?720:325,side?1115:720,u);
+        const float middle=single?720.f:side?905.f:535.f;
+        dl->PushClipRect(p(side?720:325,13),p(side?1115:720,706),true);
+        const bool ownFx=ArenaFx::draw(dl,a[55],f.own,f.ownColor,p(middle,265),298,side?1:-1,u);
+        dl->PopClipRect();
+        if(!ownFx)arenaTeleport(dl,p,a[55],middle,280,114,0,side?720:325,side?1115:720,u);
         const char *player=side?tr("J2","P2","J2"):tr("J1","P1","J1");
         if(f.skin>=0){
             snprintf(name,sizeof name,"%s",f.name);arenaText(name,sizeof name);

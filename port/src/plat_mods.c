@@ -14198,7 +14198,7 @@ int Port_SkinVanishFile(int code) {
     return Port_SkinFile(target_of(&sMod[t]), 8 + sk * 4 + m->vanishCostume, 0, 0);
 }
 
-/* Plays its vanish_sound= (level < 0: only reads it, before the fight). */
+/* Plays its vanish_sound= (level -1: only reads it, before the fight; -2: stops it). */
 void Port_SkinVanishSound(int code, int level, int pan) {
     extern void PortSe_PlayClip(const char *path, int level, int pan);
     char path[760];
@@ -14209,6 +14209,11 @@ void Port_SkinVanishSound(int code, int level, int pan) {
     }
     m = skin_mod((code - 8) / 4);
     snprintf(path, sizeof(path), "%s/%s", m->dir, m->vanishSound);
+    if (level == -2) {
+        extern void PortSe_StopClip(const char *path);
+        PortSe_StopClip(path);
+        return;
+    }
     if (level >= 0) {
         static int told;
 

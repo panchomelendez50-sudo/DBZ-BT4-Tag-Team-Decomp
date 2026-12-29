@@ -4,7 +4,7 @@ extern void Mm_ViewPair(s32,s32,s32,s32,s32,s32,s32,s32,s32);
 extern void Mm_ViewPairDraw(const f32 *,f32,const f32 *,f32);
 extern int Mm_ArenaReading(void),Mm_ArenaSecond(void),Mm_ArenaFailed(int,int);
 static int arenaDual;
-typedef struct { int key, model, mod, skin, color, form, age, exitTicks, visibleKey, visibleModel; } ArenaTarget;
+typedef struct { int key, model, mod, skin, color, form, age, exitTicks, visibleKey, visibleModel, visibleCode; } ArenaTarget;
 static ArenaTarget arenaTargets[2];
 static int arenaSerial;
 static void Arena_ResetPair(void) {
@@ -125,6 +125,18 @@ static ArenaPairFrame *rosterTeams;
 static int rosterAllowed,rosterCanRead;
 static int mapFighter[2]={-1,-1};
 static char mapName[2][64]; /* a mod fighter's own name: its number is its template's */
+extern int Port_SkinVanish(int code),Port_SkinVanishFlash(int code);
+extern void Port_SkinVanishSound(int code,int level,int pan);
+extern void Mm_ArenaGhost(int side,int fix);
+/* A mod with its own teleport (vanish_*= in its mod.txt) comes in with its sound; 1 = it has one. */
+static int Arena_OwnZip(int code,int incoming){
+    int pct=Port_Setting("arena_zip_volume",30);
+    if(!(Port_SkinVanish(code)&4))return 0;
+    if(pct>100)pct=100;
+    if(!incoming)Port_SkinVanishSound(code,-2,64);
+    else if(arenaOwnBank && pct>0)Port_SkinVanishSound(code,127*pct/100,64);
+    return 1;
+}
 static void Arena_UpdatePair(void){
     static ArenaPairFrame frame;
     memset(&frame,0,sizeof frame);
@@ -143,7 +155,7 @@ static void Arena_UpdatePair(void){
         mapFighter[i]=f->v[2];memcpy(mapName[i],f->name,sizeof mapName[i]);
         if(t->key<0 || t->model!=f->v[2] || t->skin!=f->skin || t->mod!=f->mod ||
            t->form!=f->form || t->color!=f->v[8]+4096*f->damaged){
-            if(t->visibleKey>=0){t->exitTicks=4;Arena_Zip(0);}
+            if(t->visibleKey>=0){t->exitTicks=4;if(!Arena_OwnZip(t->visibleCode,0))Arena_Zip(0);}
             t->key=++arenaSerial;t->model=f->v[2];t->skin=f->skin;t->mod=f->mod;
             t->form=f->form;t->color=f->v[8]+4096*f->damaged;
         }
@@ -160,12 +172,14 @@ static void Arena_UpdatePair(void){
     for(i=0;i<2;i++){
         ArenaTarget *t=p+i;
         if(arenaReady && t->key>=0 && (i?Mm_ArenaSecond():Mm_ViewKey())==t->key){
-            if(t->visibleKey!=t->key){t->age=t->exitTicks=0;t->visibleKey=t->key;t->visibleModel=t->model;}
+            if(t->visibleKey!=t->key){t->age=t->exitTicks=0;t->visibleKey=t->key;t->visibleModel=t->model;t->visibleCode=t->skin<0?0:PORT_SKIN_CODE(t->skin,0);}
             frame.p[i].v[53]=1;
         }
-        if(t->age<24)t->age++;
+        if(t->age<40)t->age++;
         if(t->visibleKey>=0){
-            if(t->age==4)Arena_Zip(1);
+            if(t->age==4 && !Arena_OwnZip(t->visibleCode,1))Arena_Zip(1);
+            frame.p[i].own=Port_SkinVanish(t->visibleCode);
+            frame.p[i].ownColor=Port_SkinVanishFlash(t->visibleCode);
             frame.p[i].v[55]=t->exitTicks?-t->exitTicks--:t->age;
         }
     }
@@ -196,6 +210,11 @@ static void Arena_DrawPair(void){
         if(place[i][2]>326.f)place[i][2]=326.f;
     }
     Arena_VisualBegin();
+    for(i=0;i<2;i++){ /* who leaves an after-image in a fight comes in see-through */
+        ArenaTarget *t=arenaTargets+i;
+        int in=t->visibleKey>=0 && !t->exitTicks && t->age<16 && (Port_SkinVanish(t->visibleCode)&1);
+        Mm_ArenaGhost(i,in?t->age<3?1:8*(t->age-2):0);
+    }
     Mm_ViewPairDraw(place[0],yaw[0],place[1],yaw[1]);
     arenaBusy=Mm_ViewLoading() || Mm_ArenaReading();
     Arena_VisualEnd();
