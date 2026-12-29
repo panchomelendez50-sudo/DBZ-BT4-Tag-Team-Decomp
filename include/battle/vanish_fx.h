@@ -17,7 +17,7 @@ typedef struct VanishQuad {
 #define VANISH_LOG_TICKS 26
 #define VANISH_GLOW_TICKS 8
 #define VANISH_TRAIL_TICKS 18
-#define VANISH_QUADS 256 /* the most any of them makes */
+#define VANISH_QUADS 288 /* the most any of them makes */
 
 static f32 vfSin(f32 a) {
     return Mathf_SinFast(EftMath_WrapAngle(a));
@@ -63,144 +63,115 @@ static void vfLogQuad(VfLog *l, f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, 
         vfColor(q, i, i & 1 ? right : left, l->alpha);
     }
 }
-/* A point of its side: u -1..1 across, v 0..1 from the cut end down. The edges are not straight, the foot is torn. */
-#define VF_LOG_R 2.7f
-#define VF_LOG_H 5.6f
-#define VF_LOG_E 1.0f
-static void vfLogBark(f32 u, f32 v, f32 grow, f32 *x, f32 *y) {
-    static const f32 edge[2][8] = { /* left, right, from the top to the foot */
-        { 1.05f, 0.97f, 1.01f, 0.91f, 0.95f, 0.90f, 1.02f, 1.13f }, { 1.00f, 1.06f, 0.95f, 0.98f, 0.89f, 0.99f, 0.97f, 1.10f } };
-    static const f32 torn[9] = { 0.10f, 0.62f, -0.05f, 0.45f, 0.95f, 0.20f, 0.70f, -0.10f, 0.30f };
-    f32 a = v * 7.0f, b = (u + 1.0f) * 4.0f, w, foot;
-    s32 i = a >= 7.0f ? 6 : (s32)a, k = b >= 8.0f ? 7 : (s32)b, side = u > 0.0f;
-
-    a -= (f32)i;
-    b -= (f32)k;
-    w = VF_LOG_R * (edge[side][i] + (edge[side][i + 1] - edge[side][i]) * a) + grow;
-    foot = VF_LOG_E * vfCos(1.5707963f * u) + torn[k] + (torn[k + 1] - torn[k]) * b + grow;
-    *x = u * w;
-    *y = VF_LOG_H - v * (2.0f * VF_LOG_H + foot);
+/* The log leans as in the anime, with its cut end towards the eye. Its points are in a drawing 960 wide and 1350 high,
+   y down; the middle is at 480, 680. */
+#define VF_LOG_X(v) (((f32)(v) - 480.0f) * 0.0096f)
+#define VF_LOG_Y(v) ((680.0f - (f32)(v)) * 0.0096f)
+static void vfLogPart(VfLog *l, f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, s32 rgb) {
+    vfLogQuad(l, VF_LOG_X(x0), VF_LOG_Y(y0), VF_LOG_X(x1), VF_LOG_Y(y1), VF_LOG_X(x2), VF_LOG_Y(y2), VF_LOG_X(x3), VF_LOG_Y(y3), rgb, rgb);
 }
-/* a piece of the bark between two lines that go down it */
-static void vfLogStrip(VfLog *l, f32 u0, f32 u1, f32 v0, f32 u2, f32 u3, f32 v1, f32 grow, s32 left, s32 right) {
-    f32 p[4][2];
+/* a band between two edges: each row is x, y on the left and x, y on the right; `grow` widens it */
+static void vfLogBand(VfLog *l, const short (*row)[4], s32 rows, f32 grow, s32 rgb) {
+    s32 i;
 
-    vfLogBark(u0, v0, grow, &p[0][0], &p[0][1]);
-    vfLogBark(u1, v0, grow, &p[1][0], &p[1][1]);
-    vfLogBark(u2, v1, grow, &p[2][0], &p[2][1]);
-    vfLogBark(u3, v1, grow, &p[3][0], &p[3][1]);
-    vfLogQuad(l, p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1], left, right);
-}
-/* a point of an uneven round, s = its size; the cut is a little higher at the back left */
-static void vfLogRound(f32 a, f32 s, f32 rx, f32 ry, f32 *x, f32 *y) {
-    f32 r = s * (1.0f + 0.045f * vfSin(2.0f * a + 0.8f) + 0.04f * vfSin(3.0f * a + 2.1f) + 0.025f * vfSin(7.0f * a));
+    for (i = 0; i + 1 < rows; i++) {
+        f32 top = i == 0 ? grow : grow * 0.4f, low = grow * 0.4f;
 
-    *x = rx * r * vfCos(a);
-    *y = ry * r * vfSin(a) - 0.07f * *x;
-}
-static void vfLogDisc(VfLog *l, f32 cx, f32 cy, f32 s, f32 rx, f32 ry, s32 rgb) {
-    f32 p[3][2];
-    s32 i, k;
-
-    for (i = 0; i < 8; i++) {
-        for (k = 0; k < 3; k++) {
-            vfLogRound(6.2831853f * (f32)(i * 2 + k) / 16.0f, s, rx, ry, &p[k][0], &p[k][1]);
-        }
-        vfLogQuad(l, cx + p[0][0], cy + p[0][1], cx, cy, cx + p[1][0], cy + p[1][1], cx + p[2][0], cy + p[2][1], rgb, rgb);
+        vfLogPart(l, row[i][0] - grow, row[i][1] - top, row[i][2] + grow, row[i][3] - top, row[i + 1][0] - grow,
+                  row[i + 1][1] - low, row[i + 1][2] + grow, row[i + 1][3] - low, rgb);
     }
 }
-/* part of a ring of the wood */
-static void vfLogRing(VfLog *l, f32 cx, f32 cy, f32 s, f32 wide, f32 rx, f32 ry, f32 from, f32 to, s32 n, s32 rgb) {
+/* an oval (wide = 0) or a ring of one, a bit uneven: middle, half length and half width, and the way the length runs */
+static void vfLogOval(VfLog *l, f32 cx, f32 cy, f32 a, f32 b, f32 cs, f32 sn, f32 wide, s32 n, s32 rgb) {
     f32 p[4][2];
     s32 i, k;
 
     for (i = 0; i < n; i++) {
         for (k = 0; k < 4; k++) {
-            f32 v = (f32)(i + (k >> 1)) / (f32)n;
+            s32 at = wide > 0.0f ? i + (k >> 1) : i * 2 + (k == 0 ? 0 : k - 1);
+            f32 w = 6.2831853f * (f32)at / (f32)(wide > 0.0f ? n : n * 2);
+            f32 in = wide > 0.0f && (k & 1) ? wide : 0.0f, r = 1.0f + 0.018f * vfSin(3.0f * w + a * 0.05f);
+            f32 u = (a * r - in) * vfCos(w), v = (b * r - in) * vfSin(w);
 
-            vfLogRound(from + (to - from) * v, s + ((k & 1) ? wide * (0.35f + 0.65f * vfSin(3.14159265f * v)) : 0.0f), rx, ry, &p[k][0], &p[k][1]);
+            if (wide <= 0.0f && k == 1) { /* (two slices in a quad: its second corner is the middle) */
+                u = v = 0.0f;
+            }
+            p[k][0] = cx + u * cs - v * sn;
+            p[k][1] = cy + u * sn + v * cs;
         }
-        vfLogQuad(l, cx + p[0][0], cy + p[0][1], cx + p[1][0], cy + p[1][1], cx + p[2][0], cy + p[2][1], cx + p[3][0],
-                  cy + p[3][1], rgb, rgb);
+        vfLogPart(l, p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1], rgb);
     }
 }
 /* t: ticks since it appeared; tall: the fighter's height. Its middle is at 0, 0. */
 static s32 VanishLog_Build(VanishQuad *q, f32 t, f32 tall) {
-    static const s32 shade[6] = { 0x553F2A, 0x80623F, 0x8E6E48, 0x74573A, 0x59412B, 0x3D2C1D };
-    static const f32 plate[7] = { -1.0f, -0.74f, -0.36f, 0.06f, 0.44f, 0.76f, 1.0f };
-    static const f32 crack[11][5] = { /* across, from, to (down), width, lean */
-        { -0.76f, 0.10f, 0.62f, 0.050f, 0.05f }, { -0.55f, 0.44f, 1.00f, 0.060f, -0.06f }, { -0.38f, 0.06f, 0.50f, 0.075f, 0.07f },
-        { -0.16f, 0.36f, 0.90f, 0.060f, -0.05f }, { 0.05f, 0.13f, 0.72f, 0.085f, 0.06f }, { 0.24f, 0.60f, 1.00f, 0.065f, 0.05f },
-        { 0.40f, 0.10f, 0.46f, 0.060f, -0.05f }, { 0.50f, 0.40f, 0.94f, 0.070f, 0.06f }, { 0.72f, 0.08f, 0.60f, 0.060f, -0.04f },
-        { 0.85f, 0.50f, 0.98f, 0.045f, 0.02f }, { -0.88f, 0.60f, 0.97f, 0.040f, 0.02f } };
-    static const f32 chip[8][3] = { /* short nicks between them: across, down, length */
-        { -0.62f, 0.27f, 0.13f }, { -0.24f, 0.24f, 0.10f }, { 0.20f, 0.36f, 0.12f }, { 0.58f, 0.25f, 0.10f },
-        { -0.40f, 0.72f, 0.12f }, { 0.08f, 0.83f, 0.11f }, { 0.36f, 0.68f, 0.10f }, { -0.70f, 0.84f, 0.09f } };
-    const f32 R = VF_LOG_R, H = VF_LOG_H, E = VF_LOG_E;
-    const s32 dark = 0x1E140C;
+    static const short body[13][4] = { { 300, 38, 400, 30 }, { 215, 75, 470, 45 }, { 120, 145, 540, 80 }, { 65, 230, 575, 150 },
+        { 30, 310, 605, 235 }, { 35, 400, 650, 345 }, { 55, 450, 690, 450 }, { 110, 560, 722, 550 }, { 170, 655, 748, 620 },
+        { 215, 780, 795, 745 }, { 275, 930, 830, 830 }, { 330, 1100, 880, 920 }, { 396, 1315, 915, 1025 } };
+    static const short shadeLow[9][4] = { { 110, 590, 175, 575 }, { 170, 655, 262, 628 }, { 192, 720, 345, 705 }, { 215, 780, 385, 810 },
+        { 243, 850, 440, 855 }, { 275, 930, 505, 922 }, { 305, 1015, 545, 1000 }, { 330, 1100, 590, 1085 }, { 390, 1300, 560, 1190 } };
+    static const short shadeTop[5][4] = { { 118, 147, 122, 150 }, { 65, 230, 132, 235 }, { 30, 310, 160, 330 }, { 35, 400, 168, 395 },
+        { 55, 450, 150, 432 } };
+    static const short wedge[4][4] = { { 543, 680, 547, 680 }, { 560, 780, 600, 800 }, { 612, 890, 640, 890 }, { 666, 995, 670, 995 } };
+    static const short nook[3][4] = { { 676, 790, 690, 788 }, { 725, 920, 806, 915 }, { 765, 1010, 850, 1000 } };
+    static const short cleft[3][4] = { { 560, 285, 566, 285 }, { 583, 415, 628, 440 }, { 652, 575, 656, 575 } };
+    static const short line[42][5] = { /* the grain: from, to, width */
+        { 110, 150, 125, 212, 8 }, { 212, 95, 250, 250, 9 }, { 235, 225, 327, 385, 10 }, { 298, 90, 325, 192, 8 },
+        { 325, 72, 395, 245, 11 }, { 262, 300, 290, 412, 8 }, { 60, 260, 98, 418, 9 }, { 478, 50, 505, 150, 8 },
+        { 515, 95, 545, 155, 7 }, { 428, 328, 488, 482, 9 }, { 480, 310, 580, 578, 13 }, { 595, 330, 660, 535, 10 },
+        { 585, 410, 655, 575, 13 }, { 355, 405, 412, 550, 10 }, { 412, 550, 482, 740, 10 }, { 360, 612, 425, 790, 12 },
+        { 430, 795, 512, 1055, 14 }, { 455, 870, 500, 1050, 9 }, { 240, 665, 312, 802, 10 }, { 312, 822, 378, 962, 10 },
+        { 205, 740, 290, 915, 9 }, { 295, 952, 335, 1082, 10 }, { 402, 1018, 428, 1085, 9 }, { 435, 1095, 450, 1190, 10 },
+        { 545, 685, 668, 992, 14 }, { 580, 640, 628, 752, 9 }, { 735, 845, 798, 968, 12 }, { 742, 825, 840, 985, 13 },
+        { 845, 910, 905, 1000, 10 }, { 330, 1090, 355, 1170, 8 }, { 145, 350, 165, 388, 8 }, { 190, 440, 250, 398, 10 },
+        { 245, 438, 270, 412, 9 }, { 405, 550, 450, 520, 10 }, { 440, 562, 454, 542, 8 }, { 462, 875, 492, 838, 11 },
+        { 456, 822, 484, 814, 10 }, { 172, 572, 246, 608, 9 }, { 505, 210, 528, 290, 8 }, { 640, 640, 690, 770, 9 },
+        { 690, 520, 726, 620, 8 }, { 150, 520, 158, 560, 7 } };
+    const s32 dark = 0x1C2014, light = 0x877F5D, shade = 0x5F573C, wood = 0x94876A, ring = 0x3E382A;
     f32 fall = vfClamp((t - 3.0f) / 13.0f), a;
     VfLog l;
-    s32 i, k;
+    s32 i;
 
     l.q = q;
     l.n = 0;
-    a = 0.14f + 1.05f * fall * fall;
+    a = 1.45f * fall * fall;
     l.cs = vfCos(a);
     l.sn = vfSin(a);
     l.scale = tall / 18.0f * (t < 2.0f ? 0.6f + 0.26f * t : t < 3.0f ? 1.12f - 0.12f * (t - 2.0f) : 1.0f);
     l.alpha = vfClamp(((f32)VANISH_LOG_TICKS - t) / 5.0f);
-    /* the stub of a branch, short and thick, cut askew */
-    vfLogQuad(&l, -R * 0.7f, 4.1f, -R * 0.7f, 0.5f, -R * 1.50f, 4.15f, -R * 1.42f, 1.75f, dark, dark);
-    vfLogQuad(&l, -R * 0.7f, 3.75f, -R * 0.7f, 2.3f, -R * 1.42f, 3.9f, -R * 1.40f, 2.9f, 0x80623F, 0x6A5034);
-    vfLogQuad(&l, -R * 0.7f, 2.3f, -R * 0.7f, 0.95f, -R * 1.40f, 2.9f, -R * 1.36f, 2.05f, 0x59412B, 0x3D2C1D);
-    vfLogDisc(&l, -R * 1.45f, 2.95f, 1.0f, 0.55f, 1.18f, dark);
-    vfLogDisc(&l, -R * 1.47f, 2.95f, 1.0f, 0.36f, 0.90f, 0xBC9560);
-    vfLogDisc(&l, -R * 1.47f, 2.95f, 1.0f, 0.16f, 0.42f, 0x7A5732);
-    /* its edge, then the bark in plates that do not run straight */
-    for (i = 0; i < 7; i++) {
-        vfLogStrip(&l, -1.0f, 0.0f, (f32)i / 7.0f, -1.0f, 0.0f, (f32)(i + 1) / 7.0f, 0.34f, dark, dark);
-        vfLogStrip(&l, 0.0f, 1.0f, (f32)i / 7.0f, 0.0f, 1.0f, (f32)(i + 1) / 7.0f, 0.34f, dark, dark);
-    }
-    for (k = 0; k < 8; k++) { /* (its torn foot) */
-        vfLogStrip(&l, (f32)k * 0.25f - 1.0f, (f32)k * 0.25f - 0.75f, 0.86f, (f32)k * 0.25f - 1.0f, (f32)k * 0.25f - 0.75f, 1.0f, 0.34f, dark, dark);
-        vfLogStrip(&l, (f32)k * 0.25f - 1.0f, (f32)k * 0.25f - 0.75f, 0.84f, (f32)k * 0.25f - 1.0f, (f32)k * 0.25f - 0.75f, 1.0f, 0.0f,
-                   k == 0 ? 0x4A3624 : k < 4 ? 0x6E5437 : k < 6 ? 0x5A422B : 0x352618, k == 0 ? 0x4A3624 : k < 4 ? 0x6E5437 : k < 6 ? 0x5A422B : 0x352618);
-    }
-    for (i = 0; i < 6; i++) {
-        f32 v0 = (f32)i / 7.0f, v1 = (f32)(i + 1) / 7.0f;
+    /* its edge and the bark, in two flat tones */
+    vfLogPart(&l, 55, 436, 160, 416, 88, 634, 180, 672, dark);
+    vfLogBand(&l, body, 13, 11.0f, dark);
+    vfLogBand(&l, body, 13, 0.0f, light);
+    vfLogPart(&l, 60, 449, 160, 430, 80, 560, 175, 577, light);
+    vfLogPart(&l, 80, 558, 175, 575, 100, 620, 185, 655, shade);
+    vfLogBand(&l, shadeLow, 9, 0.0f, shade);
+    vfLogBand(&l, shadeTop, 5, 0.0f, shade);
+    vfLogBand(&l, wedge, 4, 0.0f, shade);
+    vfLogBand(&l, nook, 3, 0.0f, shade);
+    vfLogBand(&l, cleft, 3, 0.0f, shade);
+    vfLogPart(&l, 55, 443, 60, 455, 150, 424, 156, 436, dark);
+    for (i = 0; i < 42; i++) {
+        f32 x0 = line[i][0], y0 = line[i][1], x1 = line[i][2], y1 = line[i][3], w = (f32)line[i][4] * 0.5f;
+        f32 up = y1 > y0 ? y1 - y0 : y0 - y1, side = x1 - x0;
+        s32 flat = up < side;
 
-        for (k = 0; k < 6; k++) {
-            f32 w0 = k == 0 ? 0.0f : 0.05f * vfSin((f32)(i * 2 + k * 3)), w1 = k == 0 ? 0.0f : 0.05f * vfSin((f32)(i * 2 + 2 + k * 3));
-            f32 x0 = k == 5 ? 0.0f : 0.05f * vfSin((f32)(i * 2 + k * 3 + 3)), x1 = k == 5 ? 0.0f : 0.05f * vfSin((f32)(i * 2 + 5 + k * 3));
-
-            vfLogStrip(&l, plate[k] + w0, plate[k + 1] + x0, v0, plate[k] + w1, plate[k + 1] + x1, v1, 0.0f, shade[k], shade[k]);
-        }
+        vfLogPart(&l, x0, y0, (x0 + x1) * 0.5f - (flat ? 0.0f : w), (y0 + y1) * 0.5f - (flat ? w : 0.0f),
+                  (x0 + x1) * 0.5f + (flat ? 0.0f : w), (y0 + y1) * 0.5f + (flat ? w : 0.0f), x1, y1, dark);
     }
-    /* the cracks: thin at their ends, with a light lip */
-    for (i = 0; i < 11; i++) {
-        f32 u = crack[i][0], v = crack[i][1], h = (crack[i][2] - crack[i][1]) / 3.0f, w = crack[i][3], s = crack[i][4];
+    /* the stub of a branch */
+    vfLogOval(&l, 77.0f, 535.0f, 95.0f, 51.0f, 0.18f, 0.984f, 0.0f, 7, dark);
+    vfLogOval(&l, 77.0f, 535.0f, 84.0f, 40.0f, 0.18f, 0.984f, 0.0f, 7, wood);
+    vfLogOval(&l, 77.0f, 535.0f, 64.0f, 27.0f, 0.18f, 0.984f, 7.0f, 10, ring);
+    vfLogOval(&l, 79.0f, 535.0f, 42.0f, 11.0f, 0.18f, 0.984f, 0.0f, 4, ring);
+    /* the cut end and its close rings */
+    vfLogOval(&l, 656.0f, 1170.0f, 308.0f, 124.0f, 0.868f, -0.496f, 0.0f, 12, dark);
+    vfLogOval(&l, 656.0f, 1170.0f, 295.0f, 111.0f, 0.868f, -0.496f, 0.0f, 12, wood);
+    for (i = 0; i < 5; i++) {
+        f32 s = 0.87f - 0.155f * (f32)i;
 
-        vfLogStrip(&l, u + s - w * 1.5f, u + s, v + h, u - s * 0.4f - w * 1.4f, u - s * 0.4f, v + h * 2.0f, 0.0f, 0xA98A5E, 0xA98A5E);
-        vfLogStrip(&l, u, u, v, u + s - w * 0.5f, u + s + w * 0.5f, v + h, 0.0f, 0x2A1C11, 0x2A1C11);
-        vfLogStrip(&l, u + s - w * 0.5f, u + s + w * 0.5f, v + h, u - s * 0.4f - w * 0.4f, u - s * 0.4f + w * 0.4f, v + h * 2.0f, 0.0f, 0x2A1C11, 0x2A1C11);
-        vfLogStrip(&l, u - s * 0.4f - w * 0.4f, u - s * 0.4f + w * 0.4f, v + h * 2.0f, u + s * 0.7f, u + s * 0.7f, v + h * 3.0f, 0.0f, 0x2A1C11, 0x2A1C11);
+        vfLogOval(&l, 656.0f + 5.0f * (f32)i, 1170.0f - 2.0f * (f32)i, 295.0f * s, 111.0f * s, 0.868f, -0.496f, 6.0f, i < 2 ? 16 : 12, ring);
     }
-    for (i = 0; i < 8; i++) {
-        f32 u = chip[i][0], v = chip[i][1], w = chip[i][2];
-
-        vfLogStrip(&l, u, u, v - w * 0.55f, u + 0.02f, u + 0.065f, v + w * 0.35f, 0.0f, 0x35251A, 0x35251A);
-    }
-    /* the cut end: a thick rim of bark, pale wood, crooked rings that do not close, and splits from the heart */
-    vfLogDisc(&l, 0.0f, H, 1.0f, R * 1.06f + 0.34f, E + 0.36f, dark);
-    vfLogDisc(&l, 0.0f, H, 1.0f, R * 1.05f, E * 1.06f, 0x6A5034);
-    vfLogDisc(&l, 0.0f, H, 0.87f, R, E, 0xC6A06A);
-    vfLogRing(&l, 0.0f, H, 0.70f, 0.050f, R, E, 0.4f, 5.6f, 10, 0x8A6439);
-    vfLogRing(&l, 0.05f, H, 0.52f, 0.055f, R, E, 2.4f, 7.6f, 9, 0x8A6439);
-    vfLogRing(&l, 0.10f, H, 0.34f, 0.060f, R, E, 0.0f, 5.2f, 8, 0x8A6439);
-    vfLogDisc(&l, 0.15f, H, 0.14f, R, E, 0x7A5732);
-    vfLogQuad(&l, 0.15f, H + 0.05f, 0.2f, H - 0.08f, R * 0.44f, H + E * 0.50f, R * 0.50f, H + E * 0.44f, 0x4A3320, 0x4A3320);
-    vfLogQuad(&l, 0.1f, H + 0.05f, 0.2f, H - 0.05f, -R * 0.70f, H - E * 0.22f, -R * 0.66f, H - E * 0.32f, 0x4A3320, 0x4A3320);
-    vfLogQuad(&l, 0.1f, H, 0.24f, H, R * 0.22f, H - E * 0.74f, R * 0.28f, H - E * 0.72f, 0x4A3320, 0x4A3320);
+    vfLogOval(&l, 682.0f, 1158.0f, 48.0f, 9.0f, 0.868f, -0.496f, 0.0f, 4, ring);
     return l.n;
 }
 
