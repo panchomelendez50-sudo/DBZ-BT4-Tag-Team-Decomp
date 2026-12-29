@@ -167,6 +167,25 @@ static void Arena_Model(void) {
 void ModernTeamStart(int count,s32 *list){Arena_StartFor(count,list);}
 void ModernTeamEnd(void){Arena_Stop();rosterTeams=NULL;rosterSolo=0;}
 int ModernTeamBusy(void){return arenaBusy;}
+
+/* The forms' panel lays them out in centred rows of four (arena_dual_ui.inc).
+   Up and down go to the nearest one of the other row: the form to move to, or
+   -1. Only two rows are possible. Not online: the other side runs the same
+   menu, and it may be a build that does not know this. */
+int ModernFormRow(const s32 *forms,int at,int repeat){
+    extern int Port_NetSession(void);
+    int count=0,best=-1,bestAway=0,bestX=0;
+    if(!(repeat&0xC) || !arenaOpen || !arenaShow || Port_NetSession())return -1;
+    while(count<7 && !(forms ? forms[count]>=0xA1 && forms[count]<0xA5 : count>=repeat>>8))count++;
+    if(count<=4 || at<0 || at>=count)return -1;
+    int fromTop=at<4,lower=count-4;
+    int x=fromTop?2*at-3:2*(at-4)-(lower-1);
+    for(int k=0;k<(fromTop?lower:4);k++){
+        int kx=fromTop?2*k-(lower-1):2*k-3,away=abs(kx-x);
+        if(best<0 || away<bestAway || (away==bestAway && abs(kx)<abs(bestX))){best=fromTop?4+k:k;bestAway=away;bestX=kx;}
+    }
+    return best;
+}
 int ModernTeamTick(ArenaPairFrame *f,int show,int ready){
     if(!arenaOpen)return 0;
     if(!Map_Leave())return 1;

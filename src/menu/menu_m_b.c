@@ -817,6 +817,22 @@ void UbTeamSel_Input(s32 *result) {
         }
         break;
     case UBTEAM_STEP_FORM:
+#ifdef PORT
+        {
+            extern int ModernFormRow(const s32 *, int, int);
+            s32 row = ModernFormRow(gUbTeamSel->sel->chip[0], UT_CUR.form, gPad[0].gameRepeat);
+
+            if (row >= 0) {
+                UbTeamSel_ClipGoto(2, UBTEAM_CLIP_FORM_CHIP, "fl_off_start");
+                UT_CUR.form = row;
+                UbTeamSel_ClipGoto(2, UBTEAM_CLIP_FORM_CHIP, "fl_on_start");
+                gUbTeamSel->sel->chara = gUbTeamSel->sel->chip[0][row];
+                UbTeamSel_RequestFace();
+                Snd_PlaySe(2, 0);
+                break;
+            }
+        }
+#endif
         if (gPad[0].gameRepeat & 1) {
             UbTeamSel_ClipGoto(2, UBTEAM_CLIP_FORM_CHIP, "fl_off_start");
             ChrGrid_PrevForm(gUbTeamSel->sel->chip[0], &UT_CUR.form);

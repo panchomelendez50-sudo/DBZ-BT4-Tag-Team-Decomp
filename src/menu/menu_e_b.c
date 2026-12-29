@@ -13,6 +13,7 @@ extern s32 PortHealth35_Editor(s32,s32,s32,s32);
 static void TeamSel_TagDrawFilter(void);
 #include "../../port/include/arena_pair.h"
 extern void ModernTeamStart(int,s32*),ModernTeamEnd(void),ModernTeamDraw(void);
+extern int ModernFormRow(const s32*,int,int);
 extern int ModernTeamBusy(void),ModernTeamTick(ArenaPairFrame*,int,int);
 extern int Port_Setting(const char*,int);
 extern void *Heap_Alloc(s32,u32,s32,s32);
@@ -2363,6 +2364,21 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_FORM:
+#ifdef PORT
+                {
+                    s32 row = ModernFormRow(CUR_SIDE->chip[0], CUR_MEMBER.form, gPad[i].gameRepeat);
+
+                    if (row >= 0) {
+                        TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_off_start");
+                        CUR_MEMBER.form = row;
+                        TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_on_start");
+                        CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.form];
+                        TeamSel_RequestFace(CUR_N);
+                        Snd_PlaySe(2, 0);
+                        break;
+                    }
+                }
+#endif
                 if (gPad[i].gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_off_start");
                     ChrGrid_PrevForm(CUR_SIDE->chip[0], &CUR_MEMBER.form);
@@ -2869,6 +2885,18 @@ extern int Port_NetSession(void);
 
             CUR_MEMBER.customCol = sZwCol[CUR_N]; /* (the reel's cursor: the game's clip of the chip is found by these) */
             CUR_MEMBER.form = sZwPick[CUR_N];
+            if (forms && at < sZwCount) { /* the panel's other row of forms */
+                s32 row = ModernFormRow(NULL, sZwPick[CUR_N], (gPad[i].gameRepeat & 0xFF) | sZwForms[at] << 8);
+
+                if (row >= 0) {
+                    TeamSel_ClipGoto(CUR_N + 3, CUR_N, clip, "fl_off_start");
+                    CUR_MEMBER.form = sZwPick[CUR_N] = row;
+                    TeamSel_ClipGoto(CUR_N + 3, CUR_N, clip, "fl_on_start");
+                    PortZw_Hover(CUR_N, 1);
+                    Snd_PlaySe(2, 0);
+                    break;
+                }
+            }
             if (gPad[i].gameRepeat & 3) { /* along the row (or the forms) */
                 s32 len = forms ? sZwForms[at] : PortZw_RowLen(sZwRow[CUR_N]);
                 s32 *c = forms ? &sZwPick[CUR_N] : &sZwCol[CUR_N];

@@ -548,6 +548,22 @@ void SoloSel_Input(s32 *result) {
         }
         break;
     case SOLOSEL_STEP_FORM:
+#ifdef PORT
+        {
+            extern int ModernFormRow(const s32 *, int, int);
+            s32 row = ModernFormRow(gSoloSel->sel->rowChara, SS_CUR.form, gPad[0].gameRepeat);
+
+            if (row >= 0) {
+                SoloSel_ClipGoto(1, 1, "fl_off_start");
+                SS_CUR.form = row;
+                SoloSel_ClipGoto(1, 1, "fl_on_start");
+                gSoloSel->sel->image = gSoloSel->sel->rowChara[row];
+                SoloSel_ChangeImage();
+                Snd_PlaySe(2, 0);
+                break;
+            }
+        }
+#endif
         if (gPad[0].gameRepeat & 1) {
             SoloSel_ClipGoto(1, 1, "fl_off_start");
             ChrGrid_PrevForm(gSoloSel->sel->rowChara, &SS_CUR.form);

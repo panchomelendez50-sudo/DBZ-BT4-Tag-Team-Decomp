@@ -737,6 +737,22 @@ void EntrySel_Input(s32 *result) {
         }
         break;
     case ESEL_STEP_FORM:
+#ifdef PORT
+        {
+            extern int ModernFormRow(const s32 *, int, int);
+            s32 row = EntrySel_SelectionLocked() ? -1 : ModernFormRow(gEntrySel->sel->rowChara, ES_CUR.form, gPad[0].gameRepeat);
+
+            if (row >= 0) {
+                EntrySel_ClipGoto(1, 1, "fl_off_start");
+                ES_CUR.form = row;
+                EntrySel_ClipGoto(1, 1, "fl_on_start");
+                gEntrySel->sel->image = gEntrySel->sel->rowChara[row];
+                EntrySel_ChangeImage();
+                Snd_PlaySe(2, 0);
+                break;
+            }
+        }
+#endif
         if ((gPad[0].gameRepeat & 1) && !EntrySel_SelectionLocked()) {
             EntrySel_ClipGoto(1, 1, "fl_off_start");
             ChrGrid_PrevForm(gEntrySel->sel->rowChara, &ES_CUR.form);

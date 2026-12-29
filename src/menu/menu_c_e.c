@@ -2428,6 +2428,21 @@ void CharSel_Input(s32 *running) {
             break;
 
         case CHARSEL_ST_FORM:
+#ifdef PORT
+            {
+                s32 row = ModernFormRow(CS_SIDE->chip, CS_SIDE->form, gPad[i].gameRepeat);
+
+                if (row >= 0) {
+                    CharSel_ClipGoto(CS_N + 1, CS_N, CHARSEL_CLIP_FORM_CHIP, "fl_off_start");
+                    CS_SIDE->form = row;
+                    CharSel_ClipGoto(CS_N + 1, CS_N, CHARSEL_CLIP_FORM_CHIP, "fl_on_start");
+                    CS_SIDE->chara = CS_SIDE->chip[CS_SIDE->form];
+                    CharSel_RequestFace(CS_N);
+                    Snd_PlaySe(2, 0);
+                    break;
+                }
+            }
+#endif
             if (gPad[i].gameRepeat & 1) {
                 CharSel_ClipGoto(CS_N + 1, CS_N, CHARSEL_CLIP_FORM_CHIP, "fl_off_start");
                 ChrGrid_PrevForm(CS_SIDE->chip, &CS_SIDE->form);
@@ -2802,6 +2817,18 @@ extern int Port_NetSession(void);
 
             CS_SIDE->customCol = sZwCol[CS_N]; /* (the reel's cursor: the game's clip of the chip is found by these) */
             CS_SIDE->form = sZwPick[CS_N];
+            if (forms && at < sZwRoster[CS_N].count) { /* the panel's other row of forms */
+                s32 row = ModernFormRow(NULL, sZwPick[CS_N], (gPad[i].gameRepeat & 0xFF) | sZwRoster[CS_N].forms[at] << 8);
+
+                if (row >= 0) {
+                    CharSel_ClipGoto(CS_N + 1, CS_N, clip, "fl_off_start");
+                    CS_SIDE->form = sZwPick[CS_N] = row;
+                    CharSel_ClipGoto(CS_N + 1, CS_N, clip, "fl_on_start");
+                    PortZw_Hover(CS_N, 1);
+                    Snd_PlaySe(2, 0);
+                    break;
+                }
+            }
             if (gPad[i].gameRepeat & 3) { /* along the row (or the forms) */
                 s32 len = forms && at < sZwRoster[CS_N].count ? sZwRoster[CS_N].forms[at] : PortZw_RowLen(CS_N, sZwRow[CS_N]);
                 s32 *c = forms ? &sZwPick[CS_N] : &sZwCol[CS_N];
