@@ -8,7 +8,7 @@
  * the same one mirrored. Only drawing: no rand(), nothing the simulation reads. */
 
 #define BLAST_FRAME 80   /* the planet goes */
-#define BLAST_LENGTH 210 /* the scene's length then (150 without it) */
+#define BLAST_LENGTH 150 /* the scene's length: the game's own */
 #define BLAST_CELLS 44
 #define BLAST_TRIS 1600
 #define BLAST_VERTS 2400

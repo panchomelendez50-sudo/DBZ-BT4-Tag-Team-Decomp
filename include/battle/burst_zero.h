@@ -2,13 +2,17 @@
 #define BATTLE_BURST_ZERO_H
 /* PC build: the planet's end told at length, when the scene's texture pack brings the three pictures for it
  * ([7] a jet of flame, [8] the explosion, [9] the ring of light): the camera draws back, a ring of light grows
- * round the planet, flames burst out of its edge while the sky turns red, a flash, and it goes up in fire.
+ * round the planet, flames burst out of its edge while the sky turns red, a flash, and it goes up in fire, still
+ * burning when the stage change's own white covers the screen.
  *
  * Only the picture: what to draw at a frame is worked out from the frame alone. The planet itself, and its
  * pieces after the flash, are burst_blast.h's and the scene's model. */
 
-#define ZERO_BOOM 150    /* the flash: the planet goes */
-#define ZERO_LENGTH 270  /* the scene's length then */
+/* The scene is written in ticks, 270 of them, and lasts what the game's own does: 150 frames, 30 a second. */
+#define ZERO_BOOM 150    /* tick of the flash: the planet goes */
+#define ZERO_LENGTH 150  /* frames */
+#define ZERO_PACE 1.8f   /* ticks a frame */
+#define ZERO_BREAK 84    /* first frame from ZERO_BOOM on */
 #define ZERO_TEXTURES 10 /* what the pack must have */
 #define ZERO_QUADS 24
 #define ZERO_LENS 1.593f /* the battle's view is wide: this one is as if taken from farther away */
@@ -140,12 +144,11 @@ static s32 Zero_Scene(ZeroQuad *out, const ZeroView *v, f32 frame) {
     f32 since = frame - ZERO_BOOM;
     f32 red = Zero_Step(60.0f, ZERO_BOOM - 5, frame);
     f32 dark = Zero_Step(ZERO_BOOM, ZERO_BOOM + 12, frame);
-    f32 dim = 1.0f - 0.75f * Zero_Step(ZERO_BOOM + 45, ZERO_BOOM + 130, frame);
     s32 n;
 
-    q = Zero_Screen(q, ((5.0f + 195.0f * red) * (1.0f - dark) + 105.0f * dark) * dim,
-                    ((8.0f + 16.0f * red) * (1.0f - dark) + 10.0f * dark) * dim,
-                    ((60.0f - 20.0f * red) * (1.0f - dark) + 28.0f * dark) * dim, 0);
+    q = Zero_Screen(q, ((5.0f + 195.0f * red) * (1.0f - dark) + 105.0f * dark),
+                    ((8.0f + 16.0f * red) * (1.0f - dark) + 10.0f * dark),
+                    ((60.0f - 20.0f * red) * (1.0f - dark) + 28.0f * dark), 0);
     if (since < 0.0f) {
         for (n = 0; n < 8; n++) {
             f32 g = frame - jets[n][1];
@@ -179,17 +182,20 @@ static s32 Zero_Scene(ZeroQuad *out, const ZeroView *v, f32 frame) {
         f32 ang = fire[n][1] + since * ((n & 1) ? -0.0012f : 0.0012f);
 
         q = Zero_Put(q, v, 8, mid, 0.0f, 0.0f, sinf(ang) * r, -cosf(ang) * r, r,
-                     (1.0f - Zero_Step(52.0f, 112.0f, since)) * (n == 0 ? 1.0f : 0.85f));
+                     n == 0 ? 1.0f : 0.85f);
         if (q != from) {
             from->add = 0;
             from->over = 0; /* the pieces come out of it */
-            from->rgb[1] = (s32)(128.0f * (1.0f - 0.45f * Zero_Step(25.0f, 95.0f, since)));
-            from->rgb[2] = (s32)(128.0f * (1.0f - 0.70f * Zero_Step(15.0f, 80.0f, since)));
+            from->rgb[1] = (s32)(128.0f * (1.0f - 0.30f * Zero_Step(25.0f, 95.0f, since)));
+            from->rgb[2] = (s32)(128.0f * (1.0f - 0.55f * Zero_Step(15.0f, 80.0f, since)));
         }
     }
     if (since < 70.0f) {
         q = Zero_Light(q, v, mid, R * (0.45f + 0.55f * Zero_Step(0.0f, 14.0f, since)) * (1.0f - Zero_Step(14.0f, 70.0f, since)) + 0.1f,
                        120, 100);
+    }
+    if (since > 95.0f) { /* it swells into the white */
+        q = Zero_Light(q, v, mid, R * 1.8f * Zero_Step(95.0f, 175.0f, since) + 0.1f, 120, 100);
     }
     if (since < 9.0f) {
         f32 w = 255.0f * (1.0f - since / 9.0f);

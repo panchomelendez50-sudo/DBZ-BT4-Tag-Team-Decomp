@@ -79,7 +79,8 @@ extern EftView *gBtlCamView;
 static s32 sBurstBlast;
 /* ... in fire, the long way: its texture pack has the pictures (burst_zero.h). */
 static s32 sBurstZero;
-#define BURST_BREAK (sBurstZero ? ZERO_BOOM : BLAST_FRAME)
+#define BURST_BREAK (sBurstZero ? ZERO_BREAK : BLAST_FRAME)
+#define BURST_TICK ((f32)gEftBurst->frame * ZERO_PACE)
 #endif
 
 /* Draws a particle as a camera-facing quad whose alpha rises and falls over its life. */
@@ -539,7 +540,7 @@ static u64 EftBurst_BlastColor(BlastVtx *v, f32 q) {
    the way the group is would not fit in the display list). The caller has set the state and the texture. */
 static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
     static BlastPose pose[2][BLAST_CELLS];
-    f32 sec = (f32)(gEftBurst->frame - BURST_BREAK) * (1.0f / 60.0f);
+    f32 sec = (sBurstZero ? BURST_TICK - ZERO_BOOM : (f32)(gEftBurst->frame - BLAST_FRAME)) * (1.0f / 60.0f);
     f32 heat = Blast_Heat(sec);
     s16 *tris = grp->tris;
     BlastVtx v[3];
@@ -717,7 +718,7 @@ static void EftBurst_DrawZero(EftBurstModel *model) {
     s32 n;
     s32 i;
 
-    Zero_View(&v, (f32)gEftBurst->frame);
+    Zero_View(&v, BURST_TICK);
     Mtx_StoreIdentity(&m);
     for (i = 0; i < 3; i++) {
         m.m[i][0] = v.right[i] * ZERO_LENS;
@@ -731,7 +732,7 @@ static void EftBurst_DrawZero(EftBurstModel *model) {
     EftBurst_DrawModel(model, 0);
     Vec4_Set((Vec4 *)far_, v.fwd[0] * 120.0f, v.fwd[1] * 120.0f, v.fwd[2] * 120.0f, 1.0f);
     Mtx_ProjectPoint((EftScrPos *)scr, &view->proj, (Vec4 *)far_);
-    n = Zero_Scene(quad, &v, (f32)gEftBurst->frame);
+    n = Zero_Scene(quad, &v, BURST_TICK);
     for (i = 0; i < n; i++) {
         EftBurst_DrawZeroQuad(&quad[i], (u64)(u32)(scr[2] > 0 ? scr[2] : 1));
     }
@@ -927,7 +928,7 @@ void EftBurst_DrawModel(EftBurstModel *model, s32 unused) {
                 rgba[3] = (tri->col[k][1] >> 8) & 0xFF;
 #ifdef PORT
                 if (i == 0 && sBurstZero) { /* the picture's own colours, brighter and brighter */
-                    f32 glow = Zero_Glow((f32)gEftBurst->frame);
+                    f32 glow = Zero_Glow(BURST_TICK);
 
                     rgba[0] = (s32)(134.0f * glow);
                     rgba[1] = rgba[2] = (s32)(128.0f * glow);
@@ -1823,7 +1824,7 @@ void EftBurst_Update(void *task) {
 #ifdef PORT
 counted:
     /* (the long one goes on moving under the fade) */
-    if (gEftBurst->frame < (sBurstZero ? ZERO_LENGTH + 90 : sBurstBlast ? BLAST_LENGTH + 1 : 151)) {
+    if (gEftBurst->frame < (sBurstZero ? ZERO_LENGTH + 40 : sBurstBlast ? BLAST_LENGTH + 1 : 151)) {
 #else
     if (gEftBurst->frame < 151) {
 #endif
