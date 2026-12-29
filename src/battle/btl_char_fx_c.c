@@ -948,8 +948,8 @@ static s32 vanishKind(FxChr *chr) {
         return 0;
     }
     kind = Port_SkinVanish(BtlMember_GetActive(chr)[1]);
-    if (kind == 0 || (act >= 0xEC && act <= 0xFA) || act == 0xFC || ((act == 0xFF || act == 0x100) && !(kind & 1))) {
-        return 0; /* (transformations and member switches, the exchanges of a clash, a teleport skill, which has its own, unless the fighter leaves an after-image) */
+    if (kind == 0 || (act >= 0xEC && act <= 0xFA) || act == 0xFC || ((act == 0xFF || act == 0x100) && !(kind & 5))) {
+        return 0; /* (transformations and member switches, the exchanges of a clash, a teleport skill, which has its own, unless the fighter leaves an after-image or has its own sound) */
     }
     /* guard button: a step aside, behind the opponent, the vanished dash. The same step leads into some attacks: those
        have the attack queued already. */
