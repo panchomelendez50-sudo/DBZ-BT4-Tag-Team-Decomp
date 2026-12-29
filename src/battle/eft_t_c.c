@@ -41,41 +41,6 @@ EftTShotFxReq *EftShotFx_FindFree(void) {
     return NULL;
 }
 
-#ifdef PORT
-/* mi-version (vanish_flash= of a new fighter): the lines in a colour that shines, and a short streak along the way
-   from where it left to where it appears. */
-#define FLASH_TRAIL 7   /* frames of the streak */
-#define FLASH_STREAKS 14
-static struct {
-    s32 left, rgb;
-    f32 height;
-    Vec4 from, to;
-} sFlashTrail[2];
-static s32 sFlashReq[2]; /* the colour of each request; 0 = the game's black */
-static s32 sFlashNow;    /* the one whose lines are being made */
-
-extern void Vec4_Copy(Vec4 *dst, Vec4 *src);
-s32 EftShotFx_Start(s32 objId, u8 kind);
-
-void EftShotFx_StartFlash(s32 objId, s32 kind, s32 rgb) {
-    EftTShotFxReq *req = gEftShotFx != NULL ? EftShotFx_FindFree() : NULL;
-
-    if (req != NULL && EftShotFx_Start(objId, (u8)kind)) {
-        sFlashReq[req - gEftShotFx->req] = rgb;
-    }
-}
-
-void EftShotFx_FlashTrail(s32 n, s32 rgb, f32 height, Vec4 *from, Vec4 *to) {
-    if (gEftShotFx != NULL) {
-        sFlashTrail[n].left = FLASH_TRAIL;
-        sFlashTrail[n].rgb = rgb;
-        sFlashTrail[n].height = height;
-        Vec4_Copy(&sFlashTrail[n].from, from);
-        Vec4_Copy(&sFlashTrail[n].to, to);
-    }
-}
-#endif
-
 /* Starts the lines on a fighter. Kinds 0 / 1 start sequence A / B (limb lines plus a column, flags 0x21 /
    0x12), kinds 2 / 3 the same with the burst bit 0x80, kind 4 claims a slot and clears it at once. Returns 0
    only when the module is not loaded or both slots are busy. */
@@ -89,9 +54,6 @@ s32 EftShotFx_Start(s32 objId, u8 kind) {
     if (req == NULL) {
         return 0;
     }
-#ifdef PORT
-    sFlashReq[req - gEftShotFx->req] = 0;
-#endif
     switch (kind) {
         case 0:
             req->objId = objId;
@@ -259,10 +221,228 @@ extern void BtlPool_Free(s32 slot, void *ptr);
 extern f32 BtlCharApi_GetHeight(s32 objId);
 extern void BtlCharApi_GetNodePos(s32 objId, s32 node, Vec4 *out);
 
+#ifdef PORT
+#include "battle/vanish_fx.h"
+/* mi-version: the drawings of a new fighter's own teleport (include/battle/vanish_fx.h), one of each per fighter. */
+#define VANISH_ACTORS 8
+typedef struct VanishDraw {
+    s32 left, age, rgb, objId; /* objId: a glow that stays with that fighter, -1 = at `at` */
+    s32 arrives;
+    f32 tall, ground, fall;
+    Vec4 at, to;
+} VanishDraw;
+static VanishDraw sVanishLog[VANISH_ACTORS], sVanishGlow[VANISH_ACTORS], sVanishTrail[VANISH_ACTORS];
+
+static VanishDraw *vanishStart(VanishDraw *list, s32 n, s32 ticks, f32 tall, Vec4 *at) {
+    VanishDraw *d;
+
+    if (gEftShotFx == NULL || n < 0 || n >= VANISH_ACTORS) {
+        return NULL;
+    }
+    d = &list[n];
+    memset(d, 0, sizeof(*d));
+    d->left = ticks;
+    d->tall = tall > 0.0f ? tall : 18.0f;
+    d->objId = -1;
+    Vec4_Copy(&d->at, at);
+    return d;
+}
+
+/* The log: `feet` is where the fighter stood, `ground` the height of the ground there (up is negative). */
+void EftVanish_StartLog(s32 n, f32 tall, Vec4 *feet, f32 ground) {
+    VanishDraw *d = vanishStart(sVanishLog, n, VANISH_LOG_TICKS, tall, feet);
+
+    if (d != NULL) {
+        d->ground = ground;
+    }
+}
+
+/* The glow: objId -1 leaves it at `at`. */
+void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arrives) {
+    VanishDraw *d = vanishStart(sVanishGlow, n, VANISH_GLOW_TICKS, tall, at);
+
+    if (d != NULL) {
+        d->rgb = rgb;
+        d->objId = objId;
+        d->arrives = arrives;
+    }
+}
+
+void EftVanish_StartTrail(s32 n, s32 rgb, f32 tall, Vec4 *from, Vec4 *to) {
+    VanishDraw *d = vanishStart(sVanishTrail, n, VANISH_TRAIL_TICKS, tall, from);
+
+    if (d != NULL) {
+        d->rgb = rgb;
+        Vec4_Copy(&d->to, to);
+    }
+}
+
+static void vanishClear(void) {
+    memset(sVanishLog, 0, sizeof(sVanishLog));
+    memset(sVanishGlow, 0, sizeof(sVanishGlow));
+    memset(sVanishTrail, 0, sizeof(sVanishTrail));
+}
+
+static void vanishStep(void) {
+    s32 n;
+
+    for (n = 0; n < VANISH_ACTORS; n++) {
+        VanishDraw *d = &sVanishLog[n];
+
+        if (d->left > 0) {
+            d->left--;
+            d->age++;
+            if (d->at.y < d->ground) {
+                d->fall += 0.35f;
+                d->at.y += d->fall;
+                if (d->at.y > d->ground) {
+                    d->at.y = d->ground;
+                }
+            }
+        }
+        if (sVanishGlow[n].left > 0) {
+            sVanishGlow[n].left--;
+            sVanishGlow[n].age++;
+        }
+        if (sVanishTrail[n].left > 0) {
+            sVanishTrail[n].left--;
+            sVanishTrail[n].age++;
+        }
+    }
+}
+
+/* Queues quads without a texture; x runs along `right`, y along `up` from `at`. `flat`: all at the depth of `at`, in
+   their order (a drawing), else each corner at its own. */
+static void vanishQuads(VanishQuad *q, s32 count, Vec4 *at, Vec4 *right, Vec4 *up, s32 flat) {
+    Vec4 pos[4], stq[4], uv[4];
+    EftUIVec scr[4], mid[4];
+    s32 i, k, z;
+
+    for (k = 0; k < 4; k++) {
+        Vec4_Set(&uv[k], 0.0f, 0.0f, 1.0f, 0.0f);
+        Vec4_Copy(&pos[k], at);
+        pos[k].w = 1.0f;
+    }
+    Vu0Cur_ProjectPointsStq(mid, stq, pos, uv, 4);
+    if (flat && !EftShotFx_IsOnScreen(&mid[0], 4)) {
+        return;
+    }
+    for (i = 0; i < count; i++, q++) {
+        EftUQuadPkt *p;
+        OtEntry *e;
+
+        for (k = 0; k < 4; k++) {
+            Vec4_Set(&pos[k], at->x + right->x * q->p[k][0] + up->x * q->p[k][1],
+                     at->y + right->y * q->p[k][0] + up->y * q->p[k][1],
+                     at->z + right->z * q->p[k][0] + up->z * q->p[k][1], 1.0f);
+        }
+        Vu0Cur_ProjectPointsStq(scr, stq, pos, uv, 4);
+        for (k = 0; k < 4 && EftShotFx_IsOnScreen(&scr[k], 4); k++) {
+        }
+        if (k < 4) {
+            continue;
+        }
+        p = (EftUQuadPkt *)gOtCur;
+        if (p == NULL) {
+            return;
+        }
+        gOtCur = (u32 *)(p + 1);
+        p->prim = 0x4C; /* (strip, shaded, blended, no texture) */
+        p->tag = 0x20000008;
+        p->vif0 = 0x10000000;
+        p->vif1 = 0x50000008;
+        p->gif0 = 0xE400000000008001;
+        p->gif1 = 0x42142142142160;
+        p->next = 0;
+        p->tex0 = gEftShotFx->tex[0].tex0;
+        for (k = 0; k < 4; k++) {
+            p->v[k].rgba[0] = q->c[k][0];
+            p->v[k].rgba[1] = q->c[k][1];
+            p->v[k].rgba[2] = q->c[k][2];
+            p->v[k].rgba[3] = q->c[k][3];
+            p->v[k].q = stq[k].z;
+            p->v[k].s = stq[k].x;
+            p->v[k].t = stq[k].y;
+            p->v[k].xyz.x = scr[k].x;
+            p->v[k].xyz.y = scr[k].y;
+            p->v[k].xyz.z = flat ? mid[0].z : scr[k].z;
+            p->v[k].xyz.f = 0xFF;
+        }
+        z = (flat ? mid[0].z * 4 : scr[0].z + scr[1].z + scr[2].z + scr[3].z) >> 10;
+        z = z < 0 ? 0 : z > 0xFFF ? 0xFFF : z;
+        e = &gOtZ[z].layer[q->add ? 1 : 0];
+        e->tail->next = (OtPrim *)p;
+        e->tail = (OtPrim *)p;
+    }
+}
+
+static void vanishDraw(void) {
+    static VanishQuad quads[VANISH_QUADS];
+    Mtx44 inv;
+    Vec4 right, up, sky, at, way, toEye;
+    VanishDraw *d;
+    f32 len;
+    s32 n;
+
+    Mtx_InverseRT(&inv, &gBtlCamView->world2view2);
+    Vec4_Set(&sky, 1.0f, 0.0f, 0.0f, 0.0f);
+    Mtx_MulVec4(&right, &gEftShotFx->camRot, &sky);
+    Vec4_Set(&sky, 0.0f, 1.0f, 0.0f, 0.0f);
+    Mtx_MulVec4(&up, &gEftShotFx->camRot, &sky);
+    if (up.y > 0.0f) { /* (up is negative) */
+        Vec4_Scale(&up, &up, -1.0f);
+    }
+    Vec4_Set(&sky, 0.0f, -1.0f, 0.0f, 0.0f);
+    for (n = 0; n < VANISH_ACTORS; n++) {
+        d = &sVanishLog[n];
+        if (d->left > 0) {
+            f32 down = vfClamp(((f32)d->age - 3.0f) / 13.0f);
+
+            Vec4_Copy(&at, &d->at);
+            at.y -= d->tall / 18.0f * (6.6f - 3.0f * down * down);
+            vanishQuads(quads, VanishLog_Build(quads, (f32)d->age, d->tall), &at, &right, &up, 1);
+        }
+        d = &sVanishTrail[n];
+        if (d->left > 0) {
+            Vec4_Sub(&way, &d->to, &d->at);
+            len = Vec3_Length(&way);
+            Vec4_Scale(&at, &way, 0.5f);
+            Vec4_Add(&at, &at, &d->at);
+            Vec4_Sub(&toEye, (Vec4 *)inv.m[3], &at);
+            Vec3_Normalize(&toEye, &toEye);
+            if (len > 1.0f) {
+                Vec4 side;
+
+                Vec4_Scale(&way, &way, 1.0f / len);
+                Vec3_Cross(&side, &way, &toEye);
+                if (Vec3_Length(&side) > 0.03f) { /* (not seen end on) */
+                    Vec3_Normalize(&side, &side);
+                    vanishQuads(quads, VanishTrail_Build(quads, (f32)d->age, len, d->tall, d->rgb, 77u + 13u * (u32)n),
+                                &d->at, &way, &side, 0);
+                }
+            }
+        }
+        d = &sVanishGlow[n];
+        if (d->left > 0) {
+            if (d->objId >= 0) {
+                BtlCharApi_GetNodePos(d->objId, 3, &d->at);
+            }
+            /* (in front of the body) */
+            Vec4_Sub(&toEye, (Vec4 *)inv.m[3], &d->at);
+            Vec3_Normalize(&toEye, &toEye);
+            Vec4_Scale(&toEye, &toEye, d->tall * 0.2f);
+            Vec4_Add(&at, &d->at, &toEye);
+            vanishQuads(quads, VanishGlow_Build(quads, (f32)d->age, d->arrives, d->tall, d->rgb, 55u + 13u * (u32)n), &at,
+                        &right, &sky, 1);
+        }
+    }
+}
+#endif
+
 /* Task term: frees the textures, the request slots, the pool and the work. */
 void EftShotFx_Term(void) {
 #ifdef PORT
-    sFlashTrail[0].left = sFlashTrail[1].left = 0;
+    vanishClear();
 #endif
     if (gEftShotFx->tex != NULL) {
         BtlPool_Free(BtlPool_GetCurrent(), gEftShotFx->tex);
@@ -288,13 +468,7 @@ void EftShotFx_Update(void) {
     EftShotFx_UpdateLines();
 #ifdef PORT
     if (!(Battle_GetWork()->flags & 0x100)) {
-        s32 n;
-
-        for (n = 0; n < 2; n++) {
-            if (sFlashTrail[n].left > 0) {
-                sFlashTrail[n].left--;
-            }
-        }
+        vanishStep();
     }
 #endif
 }
@@ -311,6 +485,9 @@ void EftShotFx_Draw(void) {
     Vu0Cur_Push();
     Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
     EftShotFx_DrawLines();
+#ifdef PORT
+    vanishDraw();
+#endif
     Vu0Cur_Pop();
 }
 
@@ -357,13 +534,6 @@ void EftShotFx_Add(EftUVec pos, EftUVec off, f32 toward, f32 len, f32 growth, f3
         p->width = width;
         p->tex = tex;
         p->blend = blend;
-#ifdef PORT
-        if (sFlashNow != 0) {
-            *(s32 *)p->unk58 = sFlashNow;
-            p->blend = 1; /* (adds light) */
-            p->width *= 1.6f;
-        }
-#endif
         p->delay = delay;
         p->flags = flags;
         p->life = life * 30.0f;
@@ -452,67 +622,6 @@ s32 EftShotFx_Step(EftShotFxLine *p) {
     return 0;
 }
 
-#ifdef PORT
-/* The streaks run from the start to the end of the way in the first frames, and then go out. */
-static void drawFlashTrail(s32 n, EftUMtx *mtx) {
-    Mtx44 inv;
-    Vec4 way, side, up, toEye, mid, a, b, quad[4];
-    u32 seed = 0x1234567u * (u32)(n + 1);
-    s32 rgb = sFlashTrail[n].rgb;
-    f32 t = (f32)(FLASH_TRAIL - sFlashTrail[n].left) / (f32)FLASH_TRAIL;
-    f32 r1, r2, r3, head, tail, w, alpha, len;
-    s32 i;
-
-    Vec4_Sub(&way, &sFlashTrail[n].to, &sFlashTrail[n].from);
-    len = Vec3_Length(&way);
-    if (len < 1.0f) {
-        return;
-    }
-    Mtx_InverseRT(&inv, &gBtlCamView->world2view2);
-    Vec4_Scale(&mid, &way, 0.5f);
-    Vec4_Add(&mid, &mid, &sFlashTrail[n].from);
-    Vec4_Sub(&toEye, (Vec4 *)inv.m[3], &mid);
-    Vec3_Normalize(&toEye, &toEye);
-    Vec3_Cross(&side, &way, &toEye);
-    if (Vec3_Length(&side) < len * 0.05f) {
-        return; /* (seen end on) */
-    }
-    Vec3_Normalize(&side, &side);
-    for (i = 0; i < FLASH_STREAKS; i++) {
-        seed = seed * 1103515245u + 12345u;
-        r1 = (f32)((seed >> 16) & 0xFF) / 255.0f;
-        seed = seed * 1103515245u + 12345u;
-        r2 = (f32)((seed >> 16) & 0xFF) / 255.0f;
-        seed = seed * 1103515245u + 12345u;
-        r3 = (f32)((seed >> 16) & 0xFF) / 255.0f;
-        head = t * 2.2f + 0.35f + r1 * 0.4f;
-        tail = t * 1.3f - 0.35f + r1 * 0.3f;
-        head = head > 1.0f ? 1.0f : head;
-        tail = tail < 0.0f ? 0.0f : tail;
-        if (tail >= head) {
-            continue;
-        }
-        w = sFlashTrail[n].height * (i == 0 ? 0.16f : 0.02f + 0.05f * r3);
-        alpha = (i == 0 ? 90.0f : 110.0f) * (1.0f - t);
-        Vec4_Scale(&up, &side, i == 0 ? 0.0f : (r2 - 0.5f) * sFlashTrail[n].height * 0.7f);
-        Vec4_Scale(&a, &way, tail);
-        Vec4_Add(&a, &a, &sFlashTrail[n].from);
-        Vec4_Add(&a, &a, &up);
-        Vec4_Scale(&b, &way, head);
-        Vec4_Add(&b, &b, &sFlashTrail[n].from);
-        Vec4_Add(&b, &b, &up);
-        Vec4_Scale(&up, &side, w * 0.5f);
-        Vec4_Add(&quad[0], &a, &up);
-        Vec4_Sub(&quad[1], &a, &up);
-        Vec4_Add(&quad[2], &b, &up);
-        Vec4_Sub(&quad[3], &b, &up);
-        quad[0].w = quad[1].w = quad[2].w = quad[3].w = 1.0f;
-        EftShotFx_DrawQuad(quad, *mtx, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, (u32)alpha,
-                           &gEftShotFx->tex[0].tex0, 1);
-    }
-}
-#endif
-
 /* Draws every active line, black with its alpha. */
 void EftShotFx_DrawLines(void) {
     EftUMtx mtx;
@@ -520,29 +629,9 @@ void EftShotFx_DrawLines(void) {
     EftShotFxLine *p;
 
     Mtx_Copy((Mtx44 *)&mtx, &gBtlCamView->world2screen);
-#ifdef PORT
-    {
-        s32 n;
-
-        for (n = 0; n < 2; n++) {
-            if (sFlashTrail[n].left > 0) {
-                drawFlashTrail(n, &mtx);
-            }
-        }
-    }
-#endif
     for (p = gEftShotFx->head; p != NULL; p = p->next) {
         if (p->flags & EFT_SHOTFX_LINE_ACTIVE) {
             EftShotFx_BuildQuad(quad, p);
-#ifdef PORT
-            if (*(s32 *)p->unk58 != 0) {
-                s32 c = *(s32 *)p->unk58;
-
-                EftShotFx_DrawQuad(quad, mtx, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, (u32)p->alpha,
-                                   &gEftShotFx->tex[p->tex].tex0, p->blend);
-                continue;
-            }
-#endif
             EftShotFx_DrawQuad(quad, mtx, 0, 0, 0, (u32)p->alpha, &gEftShotFx->tex[p->tex].tex0, p->blend);
         }
     }
@@ -563,9 +652,6 @@ void EftShotFx_UpdateReqs(void) {
             if (r->flags == 0) {
                 continue;
             }
-#ifdef PORT
-            sFlashNow = sFlashReq[i];
-#endif
             if (r->flags & EFT_SHOTFX_REQ_HOLD) {
                 continue;
             }
@@ -622,18 +708,11 @@ void EftShotFx_UpdateReqs(void) {
             }
         }
     }
-#ifdef PORT
-    sFlashNow = 0;
-#endif
 }
 
 /* Keeps the textures referenced while any line is alive. */
 void EftShotFx_UpdateTexture(s32 a, s32 b) {
-#ifdef PORT
-    if (gEftShotFx->count != 0 || sFlashTrail[0].left > 0 || sFlashTrail[1].left > 0) {
-#else
     if (gEftShotFx->count != 0) {
-#endif
         EftTexSet_Keep4(gEftShotFx->tex, a, b);
     }
 }

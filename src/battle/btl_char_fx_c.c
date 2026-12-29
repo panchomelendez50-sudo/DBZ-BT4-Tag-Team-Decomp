@@ -834,9 +834,9 @@ static void clashPartnerLoadFile(s32 side, s32 file) {
 }
 
 /*
- * What a new fighter leaves where it teleports from (mi-version; vanish_partner=, vanish_smoke=, vanish_sound= and
- * vanish_evade= in its mod.txt). The model appears when the fighter is no longer seen there, plays its motion 0 and comes
- * down to the ground; it goes away when the motion ends. Not in TAG battles (object slots): there, only smoke and sound.
+ * What a new fighter leaves where it teleports from (mi-version; vanish_partner=, vanish_log=, vanish_smoke=,
+ * vanish_flash=, vanish_sound= and vanish_evade= in its mod.txt; the drawings are in eft_t_c.c). The model appears when the fighter is no longer seen there, plays its motion 0 and comes
+ * down to the ground; it goes away when the motion ends. Not in TAG battles (object slots): there, only the log, smoke and sound.
  */
 #define VANISH_KEPT 2  /* models, for both sides */
 #define VANISH_WAIT 12 /* frames until it appears if the fighter is still seen there */
@@ -850,10 +850,16 @@ static struct {
     Vec4 pos, rot;
 } sVanish[2];
 #define FLASH_WAIT 60 /* frames it can take to appear */
+#define VANISH_ACTORS 8 /* fighters on the stage, TAG battles too */
 static struct {
     s32 frames, hidden, rgb;
     Vec4 from;
-} sFlash[2];
+} sFlash[VANISH_ACTORS];
+static struct {
+    s32 frames; /* it waits for the fighter to go, 0 = nothing */
+    f32 ground;
+    Vec4 feet;
+} sLog[VANISH_ACTORS];
 
 static void vanishLoad(s32 costume) {
     extern int Port_SkinVanishFile(int code);
@@ -894,7 +900,10 @@ void BtlClashPartner_Preload(void) {
         sVanishRes[i] = -1;
         sVanishFile[i] = -1;
         sVanish[i].state = 0;
+    }
+    for (i = 0; i < VANISH_ACTORS; i++) {
         sFlash[i].frames = 0;
+        sLog[i].frames = 0;
     }
     for (side = 0; side < 2; side++) {
         for (i = 0; i < CLASH_KEPT; i++) {
@@ -969,7 +978,8 @@ s32 BtlVanish_Leave(FxChr *chr) {
     extern void EftGndDust_SpawnSmoke(s32 objId);
     extern int Port_SkinVanishFile(int code);
     extern int Port_SkinVanishFlash(int code);
-    extern void EftShotFx_StartFlash(s32 objId, s32 kind, s32 rgb);
+    extern void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arrives);
+    extern f32 BtlCharApi_GetHeight(s32 objId);
     s32 kind = vanishKind(chr);
     s32 n = chr->player;
     s32 file, i;
@@ -989,36 +999,41 @@ s32 BtlVanish_Leave(FxChr *chr) {
             }
         }
     }
+    if ((kind & 64) && n >= 0 && n < VANISH_ACTORS) {
+        sLog[n].frames = 1;
+        sLog[n].ground = BtlChar_GetPos(chr)->unkB0.y;
+        Vec4_Copy(&sLog[n].feet, &BtlChar_GetObj(chr)->pos);
+    }
     if (kind & 2) {
         EftGndDust_SpawnSmoke(chr->objId);
         return 1;
     }
-    if ((kind & 32) && n >= 0 && n < 2) {
+    if ((kind & 32) && n >= 0 && n < VANISH_ACTORS) {
         sFlash[n].rgb = Port_SkinVanishFlash(BtlMember_GetActive(chr)[1]);
         sFlash[n].frames = FLASH_WAIT;
         sFlash[n].hidden = 0;
         BtlCharApi_GetNodePos(chr->objId, 3, &sFlash[n].from);
-        EftShotFx_StartFlash(chr->objId, BtlChar_TestFxBit(chr, 0xE) ? 2 : 0, sFlash[n].rgb);
+        EftVanish_StartGlow(n, sFlash[n].rgb, BtlCharApi_GetHeight(chr->objId), &sFlash[n].from, -1, 0);
         return 1;
     }
     return 0;
 }
 
-/* It appears again after a teleport with a flash: the streak from where it left. 1 = the game's lines are not wanted. */
+/* It appears again after a teleport with a flash: the trail from where it left. 1 = the game's lines are not wanted. */
 s32 BtlVanish_Arrive(FxChr *chr) {
-    extern void EftShotFx_StartFlash(s32 objId, s32 kind, s32 rgb);
-    extern void EftShotFx_FlashTrail(s32 n, s32 rgb, f32 height, Vec4 *from, Vec4 *to);
+    extern void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arrives);
+    extern void EftVanish_StartTrail(s32 n, s32 rgb, f32 tall, Vec4 *from, Vec4 *to);
     extern f32 BtlCharApi_GetHeight(s32 objId);
     s32 n = chr->player;
     Vec4 to;
 
-    if (n < 0 || n > 1 || sFlash[n].frames <= 0) {
+    if (n < 0 || n >= VANISH_ACTORS || sFlash[n].frames <= 0) {
         return 0;
     }
     sFlash[n].frames = 0;
     BtlCharApi_GetNodePos(chr->objId, 3, &to);
-    EftShotFx_FlashTrail(n, sFlash[n].rgb, BtlCharApi_GetHeight(chr->objId), &sFlash[n].from, &to);
-    EftShotFx_StartFlash(chr->objId, BtlChar_TestFxBit(chr, 0xF) ? 3 : 1, sFlash[n].rgb);
+    EftVanish_StartTrail(n, sFlash[n].rgb, BtlCharApi_GetHeight(chr->objId), &sFlash[n].from, &to);
+    EftVanish_StartGlow(n, sFlash[n].rgb, BtlCharApi_GetHeight(chr->objId), &to, chr->objId, 1);
     return 1;
 }
 
@@ -1026,7 +1041,7 @@ s32 BtlVanish_Arrive(FxChr *chr) {
 static void flashUpdate(FxChr *chr) {
     s32 n = chr->player;
 
-    if (n < 0 || n > 1 || sFlash[n].frames <= 0) {
+    if (n < 0 || n >= VANISH_ACTORS || sFlash[n].frames <= 0) {
         return;
     }
     sFlash[n].frames--;
@@ -1037,24 +1052,41 @@ static void flashUpdate(FxChr *chr) {
     }
 }
 
+/* Whether it is still seen where it started the teleport. */
+static s32 vanishStays(FxChr *chr, Vec4 *at) {
+    FxObj *own = BtlChar_GetObj(chr);
+    f32 dx = own->pos.x - at->x, dy = own->pos.y - at->y, dz = own->pos.z - at->z;
+
+    return (own->flags & 2) && dx * dx + dy * dy + dz * dz < 64.0f;
+}
+
+static void logUpdate(FxChr *chr) {
+    extern void EftVanish_StartLog(s32 n, f32 tall, Vec4 *feet, f32 ground);
+    extern f32 BtlCharApi_GetHeight(s32 objId);
+    s32 n = chr->player;
+
+    if (n < 0 || n >= VANISH_ACTORS || sLog[n].frames <= 0) {
+        return;
+    }
+    if (vanishStays(chr, &sLog[n].feet) && ++sLog[n].frames <= VANISH_WAIT) {
+        return;
+    }
+    sLog[n].frames = 0;
+    EftVanish_StartLog(n, BtlCharApi_GetHeight(chr->objId), &sLog[n].feet, sLog[n].ground);
+}
+
 static void vanishUpdate(FxChr *chr) {
     extern s32 BtlObj_Create(s32 type, void *res, s32 active);
     extern void *BtlRes_GetSlot(s32 number);
     extern void BtlObjAnim_PlayModel(FxObj *obj, s32 anim, s32 arg);
     s32 n = chr->player;
-    FxObj *own;
     FxObj *obj;
-    f32 dx, dy, dz;
 
     if (n < 0 || n > 1 || sVanish[n].state == 0) {
         return;
     }
     if (sVanish[n].state == 1) {
-        own = BtlChar_GetObj(chr);
-        dx = own->pos.x - sVanish[n].pos.x;
-        dy = own->pos.y - sVanish[n].pos.y;
-        dz = own->pos.z - sVanish[n].pos.z;
-        if ((own->flags & 2) && dx * dx + dy * dy + dz * dz < 64.0f && ++sVanish[n].frames < VANISH_WAIT) {
+        if (vanishStays(chr, &sVanish[n].pos) && ++sVanish[n].frames < VANISH_WAIT) {
             return;
         }
         sVanish[n].state = 0;
@@ -1570,6 +1602,7 @@ void BtlPartner_Update(FxChr *chr) {
 
 #ifdef PORT
     vanishUpdate(chr);
+    logUpdate(chr);
     flashUpdate(chr);
     clashPartnerFollow(chr);
 #endif

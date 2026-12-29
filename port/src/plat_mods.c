@@ -190,7 +190,8 @@ typedef struct Mod {
     int vanishCostume;
     char vanishSound[64];      /* vanish_sound=file.wav (16 bits, in its folder): in the place of the game's teleport sound */
     int vanishSmoke;           /* vanish_smoke=1: a puff of white smoke there in the place of the game's lines */
-    int vanishFlash;           /* vanish_flash=RRGGBB: the game's lines shining in this colour, and a streak to where it appears */
+    int vanishLog;             /* vanish_log=1: a drawing of a log stays there for a moment (a ninja's substitution) */
+    int vanishFlash;           /* vanish_flash=RRGGBB: it turns into a glow of this colour, with a thick trail to where it appears */
     int vanishMute;            /* vanish_mute=1: with its own sound, it does not speak its teleport line over it */
     int vanishNoEvade;         /* vanish_evade=0: the evasions with the guard button stay the game's */
     char clashPartner[64];     /* clash_partner=@Mod[,costume 1..4]: the fighter that trades the blows of a rush clash for it */
@@ -966,6 +967,8 @@ static void read_settings(Mod *m) {
             }
         } else if (strcmp(line, "vanish_smoke") == 0) {
             m->vanishSmoke = atoi(v) != 0;
+        } else if (strcmp(line, "vanish_log") == 0) {
+            m->vanishLog = atoi(v) != 0;
         } else if (strcmp(line, "vanish_flash") == 0) {
             m->vanishFlash = (int)(strtoul(v, NULL, 16) & 0xFFFFFF);
         } else if (strcmp(line, "vanish_mute") == 0) {
@@ -1113,6 +1116,9 @@ static void write_settings(const Mod *m) {
     }
     if (m->vanishSmoke) {
         fprintf(fp, "vanish_smoke=1\n");
+    }
+    if (m->vanishLog) {
+        fprintf(fp, "vanish_log=1\n");
     }
     if (m->vanishFlash) {
         fprintf(fp, "vanish_flash=%06X\n", m->vanishFlash);
@@ -14129,7 +14135,7 @@ int Port_SkinClashPartnerFile(int code) {
 
 /* The teleports of a new fighter (vanish_partner=, vanish_sound=, vanish_smoke=, vanish_evade=): 1 it leaves a model,
    2 smoke, 4 its own sound, 8 not in the evasions with the guard button, 16 its teleport line is not spoken,
-   32 a flash (Port_SkinVanishFlash: its colour, 0xRRGGBB). 0: all as the game has it. */
+   32 a flash (Port_SkinVanishFlash: its colour, 0xRRGGBB), 64 a drawing of a log. 0: all as the game has it. */
 int Port_SkinVanish(int code) {
     Mod *m;
 
@@ -14143,7 +14149,7 @@ int Port_SkinVanish(int code) {
     }
     return (m->vanishPartner[0] != '\0' ? 1 : 0) | (m->vanishSmoke ? 2 : 0) | (m->vanishSound[0] != '\0' ? 4 : 0) |
            (m->vanishNoEvade ? 8 : 0) | (m->vanishMute ? 16 : 0) |
-           (m->vanishFlash ? 32 : 0);
+           (m->vanishFlash ? 32 : 0) | (m->vanishLog ? 64 : 0);
 }
 
 int Port_SkinVanishFlash(int code) {
