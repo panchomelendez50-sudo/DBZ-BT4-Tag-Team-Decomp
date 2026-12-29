@@ -54,6 +54,7 @@ static struct {
 static s32 sFlashReq[2]; /* the colour of each request; 0 = the game's black */
 static s32 sFlashNow;    /* the one whose lines are being made */
 
+extern void Vec4_Copy(Vec4 *dst, Vec4 *src);
 s32 EftShotFx_Start(s32 objId, u8 kind);
 
 void EftShotFx_StartFlash(s32 objId, s32 kind, s32 rgb) {
