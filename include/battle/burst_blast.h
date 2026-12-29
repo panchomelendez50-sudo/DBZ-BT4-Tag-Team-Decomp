@@ -7,8 +7,6 @@
  * rim, is closed with a wall down to the piece's own inner tip, so each one is a solid rock. The other half is
  * the same one mirrored. Only drawing: no rand(), nothing the simulation reads. */
 
-#define BLAST_FRAME 80   /* the planet goes */
-#define BLAST_LENGTH 150 /* the scene's length: the game's own */
 #define BLAST_CELLS 44
 #define BLAST_TRIS 1600
 #define BLAST_VERTS 2400

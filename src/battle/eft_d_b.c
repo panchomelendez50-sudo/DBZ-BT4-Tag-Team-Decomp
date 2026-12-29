@@ -77,10 +77,7 @@ extern EftView *gBtlCamView;
 /* The stage being left leads to an added one: the planet breaks up. Kept from EftBurst_Start on, because the
    new stage's file is loaded over the old one's while the scene runs. */
 #define BURST_VOID_STAGE 0x66 /* "Espacio Vacio (Planeta Destruido)", the fourth of stages/maps.txt: only there is the planet gone */
-static s32 sBurstBlast;
-/* ... in fire, the long way: its texture pack has the pictures (burst_zero.h). */
-static s32 sBurstZero;
-#define BURST_BREAK (sBurstZero ? ZERO_BREAK : BLAST_FRAME)
+static s32 sBurstZero; /* its texture pack has the pictures (burst_zero.h) */
 #define BURST_TICK ((f32)gEftBurst->frame * ZERO_PACE)
 #endif
 
@@ -541,7 +538,7 @@ static u64 EftBurst_BlastColor(BlastVtx *v, f32 q) {
    the way the group is would not fit in the display list). The caller has set the state and the texture. */
 static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
     static BlastPose pose[2][BLAST_CELLS];
-    f32 sec = (sBurstZero ? BURST_TICK - ZERO_BOOM : (f32)(gEftBurst->frame - BLAST_FRAME)) * (1.0f / 60.0f);
+    f32 sec = (BURST_TICK - ZERO_BOOM) * (1.0f / 60.0f);
     f32 heat = Blast_Heat(sec);
     s16 *tris = grp->tris;
     BlastVtx v[3];
@@ -558,9 +555,7 @@ static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
     for (back = 0; back < 2; back++) {
         for (c = 0; c < BLAST_CELLS; c++) {
             Blast_Pose(&pose[back][c], c, back, sec);
-            if (sBurstZero) {
-                pose[back][c].size = sBlastCells[c].small * (back ? 0.8f : 1.0f);
-            }
+            pose[back][c].size = sBlastCells[c].small * (back ? 0.8f : 1.0f);
         }
     }
     for (list = 0; list < 2; list++) {
@@ -590,11 +585,9 @@ static u64 *EftBurst_DrawBlast(u64 *pkt, EftBurstGroup *grp, EftBurstTex *tex) {
                         Blast_Wall(v, o, grp->verts, tri, grp->scale, back, heat, e);
                         for (k = 0; k < 3; k++) {
                             v[k].st[0] = v[k].st[1] = v[k].st[2] = v[k].st[3] = 0.0f;
-                            if (sBurstZero) { /* burnt rock */
-                                v[k].rgb[0] *= 0.62f;
-                                v[k].rgb[1] *= 0.36f;
-                                v[k].rgb[2] *= 0.24f;
-                            }
+                            v[k].rgb[0] *= 0.62f; /* burnt rock */
+                            v[k].rgb[1] *= 0.36f;
+                            v[k].rgb[2] *= 0.24f;
                         }
                     } else {
                         continue;
@@ -899,7 +892,7 @@ void EftBurst_DrawModel(EftBurstModel *model, s32 unused) {
         pkt[1] = 0x43; /* ALPHA_2 */
         pkt += 2;
 #ifdef PORT
-        if (i == 0 && sBurstBlast && gEftBurst->frame >= BURST_BREAK) {
+        if (i == 0 && sBurstZero && gEftBurst->frame >= ZERO_BREAK) {
             Dma_EndDirect(EftBurst_DrawBlast(pkt, grp, tex));
             continue;
         }
@@ -1354,64 +1347,6 @@ s32 EftBurst_UpdateDebris(EftBurstPtcl *p) {
     return 1;
 }
 
-#ifdef PORT
-/* The break-up: what burned on the surface goes, and the planet's middle flares. */
-void EftBurst_BlastSpawn(void) {
-    EftBurstPtcl *part = gEftBurst->ptcl;
-    s32 n;
-
-    for (n = 0; n < EFT_BURST_PTCL_MAX; n++, part++) {
-        part->life = 0;
-        part->visible = 0;
-        part->update = NULL;
-    }
-    for (n = 0; n < 3; n++) { /* the flash, over everything */
-        part = EftBurst_AllocPtcl();
-        if (part != NULL) {
-            EftBurst_InitFlash(part);
-            Vec4_Set(&part->pos, 0.0f, 0.0f, -62.0f, 0.0f);
-            part->flags = 0x72;
-            part->tex = &gEftBurstRes.texPack->tex[2];
-            part->color = 0xD0E8FF;
-            part->scale = 50.0f + 20.0f * n;
-            part->update = EftBurst_UpdateGlow; /* (the flash's own growth would leave the screen's range) */
-            part->life = part->lifeMax = 12 + n * 8;
-        }
-    }
-    for (n = 0; n < 5; n++) { /* what is left of the core */
-        part = EftBurst_AllocPtcl();
-        if (part != NULL) {
-            EftBurst_InitGlow(part);
-            Vec4_Set(&part->pos, 0.0f, 0.0f, 0.0f, 0.0f);
-            part->flags = 0x72;
-            part->tex = &gEftBurstRes.texPack->tex[5];
-            part->color = n < 2 ? 0x90A0B0 : 0x5068A0;
-            part->alpha = 0x80;
-            part->scale = 20.0f + 11.0f * n;
-            part->life = part->lifeMax = 40 + 16 * n;
-            part->draw = EftBurst_DrawQuadRot;
-        }
-    }
-    for (n = 0; n < 160; n++) { /* fire thrown every way */
-        part = EftBurst_AllocPtcl();
-        if (part != NULL) {
-            f32 up = Blast_Hash(n + 1000) * 2.0f - 1.0f;
-            f32 ang = Blast_Hash(n + 2000) * 6.2831f;
-            f32 flat = sqrtf(1.0f - up * up);
-            f32 speed = 0.5f + 1.9f * Blast_Hash(n + 3000);
-
-            EftBurst_InitDebris(part);
-            Vec4_Set(&part->pos, cosf(ang) * flat * 22.0f, up * 22.0f, sinf(ang) * flat * 22.0f, 0.0f);
-            Vec4_Set(&part->vel, cosf(ang) * flat * speed, up * speed, sinf(ang) * flat * speed, 0.0f);
-            part->flags = 0x42;
-            part->color = 0x3070FF;
-            part->scale = 5.0f + 7.0f * Blast_Hash(n + 4000);
-            part->life = part->lifeMax = 45 + (s32)(65.0f * Blast_Hash(n + 5000));
-        }
-    }
-}
-#endif
-
 /* ------------------------------------------------------------------------------------------------------------
  * Second part (formerly the head of eft_e.c, 0x13EA00..0x13F430), with its own header and view types. Names the first part already declared with
  * other types are reached through cast macros (the generated code is the same).
@@ -1760,14 +1695,6 @@ void EftBurst_Update(void *task) {
             }
         }
     }
-#ifdef PORT
-    if (sBurstBlast && gEftBurst->frame == BLAST_FRAME) {
-        EftBurst_BlastSpawn();
-    }
-    if (sBurstBlast && gEftBurst->frame >= BLAST_FRAME) {
-        /* nothing burns on a surface that is not there */
-    } else
-#endif
     if (gEftBurst->frame >= 9) {
         if (gEftBurst->spawnWait != 0) {
             gEftBurst->spawnWait--;
@@ -1802,10 +1729,6 @@ void EftBurst_Update(void *task) {
             }
         }
     }
-#ifdef PORT
-    if (sBurstBlast && gEftBurst->frame >= BLAST_FRAME) {
-    } else
-#endif
     if (gEftBurst->frame >= 11) {
         {
             EftTransPart *part = EftBurst_AllocPtcl();
@@ -1825,7 +1748,7 @@ void EftBurst_Update(void *task) {
 #ifdef PORT
 counted:
     /* (the long one goes on moving under the fade) */
-    if (gEftBurst->frame < (sBurstZero ? ZERO_LENGTH + 40 : sBurstBlast ? BLAST_LENGTH + 1 : 151)) {
+    if (gEftBurst->frame < (sBurstZero ? ZERO_LENGTH + 40 : 151)) {
 #else
     if (gEftBurst->frame < 151) {
 #endif
@@ -1862,11 +1785,9 @@ counted:
         Snd_PlaySeEx(4, 0x4A, 0x7F, 0x40, -0x352);
     }
 #ifdef PORT
-    if (sBurstBlast && gEftBurst->frame == BURST_BREAK) {
+    if (sBurstZero && gEftBurst->frame == ZERO_BREAK) {
         Snd_PlaySeEx(4, 0x4A, 0x7F, 0x40, -0x352);
-        if (sBurstZero) {
-            Snd_PlaySeEx(4, 0x47, 0x7F, 0x40, -500);
-        }
+        Snd_PlaySeEx(4, 0x47, 0x7F, 0x40, -500);
     }
 #endif
     if (gEftBurst->frame == 30) {
@@ -1935,11 +1856,11 @@ void EftBurst_Start(void) {
         extern s32 Battle_GetStage(void); /* the new one: the old one is gone by now */
         EftBurstModel *planet = (EftBurstModel *)gEftBurstRes.file2;
 
-        sBurstBlast = sBurstZero = 0;
-        if (gPortVariant != 0 && Battle_GetStage() == BURST_VOID_STAGE && planet->groupCount > 0) {
+        sBurstZero = 0;
+        if (gPortVariant != 0 && Battle_GetStage() == BURST_VOID_STAGE && planet->groupCount > 0 &&
+            *(s32 *)gEftBurstRes.file3 >= ZERO_TEXTURES) {
             Blast_Build(planet->groups->verts, planet->groups->tris, planet->groups->triCount, planet->groups->scale);
-            sBurstBlast = sBlastTris > 0;
-            sBurstZero = sBurstBlast && *(s32 *)gEftBurstRes.file3 >= ZERO_TEXTURES;
+            sBurstZero = sBlastTris > 0;
         }
     }
 #endif
@@ -1950,7 +1871,7 @@ void EftBurst_Start(void) {
 /* 1 while the transition is in its first 150 frames (the stage swap waits for 0 before fading out). */
 s32 EftBurst_IsBusy(void) {
 #ifdef PORT
-    if (gEftBurst != NULL && gEftBurst->frame < (sBurstZero ? ZERO_LENGTH : sBurstBlast ? BLAST_LENGTH : 150)) {
+    if (gEftBurst != NULL && gEftBurst->frame < (sBurstZero ? ZERO_LENGTH : 150)) {
 #else
     if (gEftBurst != NULL && gEftBurst->frame < 150) {
 #endif
