@@ -2551,11 +2551,20 @@ static struct {
     BObj *obj;
     s32 track; /* the lip track being said, -1 = none (its number: the model may change under it) */
     f32 time;
+    f32 shout; /* what is left of a short shout (mode 4, no lip track), 0 = none */
 } sFaceHold[2];
 
 static void faceHoldLip(BObj *obj, s32 mode, s32 arg) {
     s32 i;
 
+    if (mode == BOBJ_MOUTH_TALK_ONCE) { /* the fighter's own shouts: open as long as the longer talk pattern lasts */
+        for (i = 0; i < 2; i++) {
+            if (sFaceHold[i].obj == obj) {
+                sFaceHold[i].shout = D_002C6C20[7 * 2 - 2];
+            }
+        }
+        return;
+    }
     if (mode != BOBJ_MOUTH_LIP || arg < 0) {
         return;
     }
@@ -2692,11 +2701,13 @@ void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
         }
         sFaceHold[side].obj = NULL;
         sFaceHold[side].track = -1;
+        sFaceHold[side].shout = 0.0f;
         return;
     }
     if (sFaceHold[side].obj != obj) {
         sFaceHold[side].obj = obj;
         sFaceHold[side].track = -1;
+        sFaceHold[side].shout = 0.0f;
     }
     lip = NULL;
     if (sFaceHold[side].track >= 0 && BtlObjMdl_HasLipTrack(&obj->mdl, sFaceHold[side].track)) {
@@ -2715,6 +2726,10 @@ void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
         if (open && ((s32)sFaceHold[side].time / 6) % 3 == 2) {
             open = 0;
         }
+    }
+    if (sFaceHold[side].shout > 0.0f) {
+        open = 1;
+        sFaceHold[side].shout -= face->step;
     }
     if (face->mode < BOBJ_MOUTH_HOLD_5 || face->mode > BOBJ_MOUTH_HOLD_8) {
         BtlObj_SetSubState(obj, BOBJ_MOUTH_HOLD_5, 0);
