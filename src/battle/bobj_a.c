@@ -2719,6 +2719,9 @@ void BtlObj_HoldFace(BObj *obj, s32 side, s32 on) {
     if (face->mode < BOBJ_MOUTH_HOLD_5 || face->mode > BOBJ_MOUTH_HOLD_8) {
         BtlObj_SetSubState(obj, BOBJ_MOUTH_HOLD_5, 0);
     }
+    if (face->mode == BOBJ_MOUTH_HOLD_OPEN) { /* (the scream of the normal face, set 6: the angry one's instead) */
+        BtlObj_SetSubState(obj, BOBJ_MOUTH_HOLD_7, 0);
+    }
     if (face->mode == BOBJ_MOUTH_HOLD_5) { /* (an animation's own open mouth stays as it is) */
         face->shape = open ? 7 : 5;
     }
