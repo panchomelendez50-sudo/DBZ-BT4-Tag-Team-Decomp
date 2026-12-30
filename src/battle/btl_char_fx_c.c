@@ -992,6 +992,7 @@ s32 BtlVanish_Leave(FxChr *chr) {
     extern f32 BtlCharApi_GetHeight(s32 objId);
     extern void BtlCharSnd_OwnVanish(FxChr *chr, s32 code);
     extern void BtlObjPose_Keep(s32 n, FxObj *obj);
+    extern s32 BtlVanish_Arrive(FxChr *chr);
     s32 kind = vanishKind(chr);
     s32 n = chr->player;
     s32 file, i;
@@ -1028,6 +1029,18 @@ s32 BtlVanish_Leave(FxChr *chr) {
         return 1;
     }
     if ((kind & 32) && n >= 0 && n < VANISH_ACTORS) {
+        if (sFlash[n].frames > 0 && sFlash[n].hidden) { /* again before the last one was seen to arrive: that one ends here, with its trail */
+            Vec4 now;
+            f32 dx, dy, dz;
+
+            BtlCharApi_GetNodePos(chr->objId, 3, &now);
+            dx = now.x - sFlash[n].from.x;
+            dy = now.y - sFlash[n].from.y;
+            dz = now.z - sFlash[n].from.z;
+            if (dx * dx + dy * dy + dz * dz > 16.0f) {
+                BtlVanish_Arrive(chr);
+            }
+        }
         sFlash[n].rgb = Port_SkinVanishFlash(BtlMember_GetActive(chr)[1]);
         sFlash[n].frames = FLASH_WAIT;
         sFlash[n].hidden = 0;

@@ -224,15 +224,16 @@ extern void BtlCharApi_GetNodePos(s32 objId, s32 node, Vec4 *out);
 #ifdef PORT
 extern f32 sqrtf(f32 x);
 #include "battle/vanish_fx.h"
-/* mi-version: the drawings of a new fighter's own teleport (include/battle/vanish_fx.h), one of each per fighter. */
+/* mi-version: the drawings of a new fighter's own teleport (include/battle/vanish_fx.h): one log and one glow per fighter. */
 #define VANISH_ACTORS 8
+#define VANISH_TRAILS 4 /* of each fighter at once: it may teleport again while the last ones are still seen */
 typedef struct VanishDraw {
     s32 left, age, rgb, objId; /* objId: a glow that stays with that fighter, -1 = at `at` */
     s32 arrives;
     f32 tall, ground, fall;
     Vec4 at, to;
 } VanishDraw;
-static VanishDraw sVanishLog[VANISH_ACTORS], sVanishGlow[VANISH_ACTORS], sVanishTrail[VANISH_ACTORS];
+static VanishDraw sVanishLog[VANISH_ACTORS], sVanishGlow[VANISH_ACTORS], sVanishTrail[VANISH_TRAILS][VANISH_ACTORS];
 
 static VanishDraw *vanishStart(VanishDraw *list, s32 n, s32 ticks, f32 tall, Vec4 *at) {
     VanishDraw *d;
@@ -270,7 +271,15 @@ void EftVanish_StartGlow(s32 n, s32 rgb, f32 tall, Vec4 *at, s32 objId, s32 arri
 }
 
 void EftVanish_StartTrail(s32 n, s32 rgb, f32 tall, Vec4 *from, Vec4 *to) {
-    VanishDraw *d = vanishStart(sVanishTrail, n, VANISH_TRAIL_TICKS, tall, from);
+    VanishDraw *d;
+    s32 i, k = 0;
+
+    for (i = 1; i < VANISH_TRAILS && n >= 0 && n < VANISH_ACTORS; i++) { /* a free one, else the one that ends first */
+        if (sVanishTrail[i][n].left < sVanishTrail[k][n].left) {
+            k = i;
+        }
+    }
+    d = vanishStart(sVanishTrail[k], n, VANISH_TRAIL_TICKS, tall, from);
 
     if (d != NULL) {
         d->rgb = rgb;
@@ -285,7 +294,7 @@ static void vanishClear(void) {
 }
 
 static void vanishStep(void) {
-    s32 n;
+    s32 n, k;
 
     for (n = 0; n < VANISH_ACTORS; n++) {
         VanishDraw *d = &sVanishLog[n];
@@ -305,9 +314,11 @@ static void vanishStep(void) {
             sVanishGlow[n].left--;
             sVanishGlow[n].age++;
         }
-        if (sVanishTrail[n].left > 0) {
-            sVanishTrail[n].left--;
-            sVanishTrail[n].age++;
+        for (k = 0; k < VANISH_TRAILS; k++) {
+            if (sVanishTrail[k][n].left > 0) {
+                sVanishTrail[k][n].left--;
+                sVanishTrail[k][n].age++;
+            }
         }
     }
 }
@@ -387,7 +398,7 @@ static void vanishDraw(void) {
     Vec4 right, up, sky, at, way, toEye;
     VanishDraw *d;
     f32 len;
-    s32 n;
+    s32 n, k;
 
     Mtx_InverseRT(&inv, &gBtlCamView->world2view2);
     Vec4_Set(&sky, 1.0f, 0.0f, 0.0f, 0.0f);
@@ -407,8 +418,11 @@ static void vanishDraw(void) {
             at.y -= d->tall / 18.0f * (6.6f - 3.0f * down * down);
             vanishQuads(quads, VanishLog_Build(quads, (f32)d->age, d->tall), &at, &right, &up, 1);
         }
-        d = &sVanishTrail[n];
-        if (d->left > 0) {
+        for (k = 0; k < VANISH_TRAILS; k++) {
+            d = &sVanishTrail[k][n];
+            if (d->left <= 0) {
+                continue;
+            }
             Vec4_Sub(&way, &d->to, &d->at);
             len = Vec3_Length(&way);
             Vec4_Scale(&at, &way, 0.5f);
@@ -422,7 +436,7 @@ static void vanishDraw(void) {
                 Vec3_Cross(&side, &way, &toEye);
                 if (Vec3_Length(&side) > 0.03f) { /* (not seen end on) */
                     Vec3_Normalize(&side, &side);
-                    vanishQuads(quads, VanishTrail_Build(quads, (f32)d->age, len, d->tall, d->rgb, 77u + 13u * (u32)n),
+                    vanishQuads(quads, VanishTrail_Build(quads, (f32)d->age, len, d->tall, d->rgb, 77u + 13u * (u32)n + 101u * (u32)k),
                                 &d->at, &way, &side, 0);
                 }
             }
