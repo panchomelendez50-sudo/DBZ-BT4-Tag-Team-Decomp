@@ -3947,6 +3947,7 @@ static void interp_clip_pos(const Vu0Uniform *u, const float *v, float *s) {
 }
 
 #include "gs_camera_interp.h"
+#include "gs_face_interp.h"
 static double sInterpSceneNow[16];
 
 static double sInterpDd[16], sInterpDtD[16]; /* the camera's change, and the part of it used for the picture being built, in double precision */
@@ -4178,6 +4179,10 @@ static int interp_build_view(float t, int first) {
                         bestDist = dist;
                     }
                 }
+            }
+            if (best < 0) { /* a face whose mouth opened or closed */
+                best = GsFace_Partner(c, sInterpPrev, sInterpPrevCount, sInterpUsed, sInterpPrevKind, sInterpKind[i],
+                                      sInterpPrevBlkView, sInterpView, sInterpPrevObject, sInterpObject[i]);
             }
             if (first && best < 0 && i < 14 && getenv("BT3_INTERP_JUMPS") != NULL && (int)gGsFrame == atoi(getenv("BT3_INTERP_JUMPS"))) {
                 float nd = 1e30f; int nj = -1, same = 0;
