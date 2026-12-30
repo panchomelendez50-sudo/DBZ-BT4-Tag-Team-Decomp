@@ -288,7 +288,8 @@ BtlObjPoolE0Work *BtlObjPoolE0_Get(void) {
     return &gBtlObjWork->poolE0;
 }
 
-/* Puts all 512 nodes on the free list. */
+/* Puts all the nodes on the free list. mi-version: always the 2048 of a tag battle; each model takes one per part and the
+   512 of the original ran out with companions and clones, which closed the game. */
 void BtlObjPoolE0_Init(void) {
     BtlObjPoolE0Work *pool = BtlObjPoolE0_Get();
     static BtlObjPoolE0 tagNodes[2048];
@@ -296,8 +297,8 @@ void BtlObjPoolE0_Init(void) {
     s32 i;
 
     memset(pool, 0, sizeof(BtlObjPoolE0Work));
-    node = TagBattle_Active() ? tagNodes : pool->nodes;
-    for (i = 0; i < (TagBattle_Active() ? 2048 : 512); i++) {
+    node = tagNodes;
+    for (i = 0; i < 2048; i++) {
         SList_PushFront(&pool->free, &node->link);
         node++;
     }
@@ -332,15 +333,16 @@ BtlObjPool70Work *BtlObjPool70_Get(void) {
     return &gBtlObjWork->pool70;
 }
 
-/* Puts all 4 nodes on the free list. */
+/* Puts all the nodes on the free list. mi-version: always the 12 of a tag battle, one per object of the table; clones
+   with a mouth take one each and the 4 of the original ran out. */
 void BtlObjPool70_Init(void) {
     BtlObjPool70Work *pool = BtlObjPool70_Get();
     static BtlObjPool70 tagFaces[12];
     s32 i;
 
     memset(pool, 0, sizeof(BtlObjPool70Work));
-    for (i = 0; i < (TagBattle_Active() ? 12 : 4); i++) {
-        SList_PushFront(&pool->free, TagBattle_Active() ? &tagFaces[i].link : &pool->nodes[i].link);
+    for (i = 0; i < 12; i++) {
+        SList_PushFront(&pool->free, &tagFaces[i].link);
     }
 }
 
