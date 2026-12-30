@@ -3222,6 +3222,30 @@ static void grade_add(void) {
     sGradeFrame = gGsFrame;
 }
 
+/* mi-version: most of the colour taken out of the picture round the negative of src/battle/stg_c.c StgFx_DrawPost
+   (markers 0x7C before it, 0x7D after it). Two passes because the shader spares the warm tones: those are cool ones
+   once inverted. Only the SDL GPU back ends; the others keep the coloured negative. */
+static void negative_grey_add(int after) {
+    GsDraw g;
+
+    if (!grade_supported() || gsDrawCount >= MAX_DRAWS || gGsMainFbp < 0) {
+        return;
+    }
+    memset(&g, 0, sizeof(g));
+    g.native = 6;
+    g.scissor[2]=512*SCALE;g.scissor[3]=448*SCALE;
+    g.target = GsDraw_TargetGet((uint32_t)gGsMainFbp, 0);
+    if (g.target < 0) {
+        return;
+    }
+    g.misc[0] = after ? 0.30f : 0.20f; /* saturation left */
+    g.misc[2] = 1.0f;                  /* contrast as it is */
+    g.misc[3] = 1.0f;                  /* strength */
+    g.rect[3] = (float)Port_PageAspectMilli() / 1000.0f * 448.0f / 512.0f;
+    g.src = -1;                        /* no energy lights (mode[1] is 0) */
+    gsDraws[gsDrawCount++] = g;
+}
+
 #include "tag_hud_anchor.h"
 static ThaState sTagRenderAnchors;
 int Port_TagRenderAllyAnchor(int pane,int actor,float *x,float *y){return ThaGet(&sTagRenderAnchors,pane,actor,x,y);}
@@ -3234,6 +3258,10 @@ void GsGpu_Native(int effect) {
     if(effect==0x70 || effect==0x71){
         sPresentationHudScope=effect==0x70;
         if(effect==0x70 && !GS_NO_PICTURE)grade_add();
+        return;
+    }
+    if(effect==0x7C || effect==0x7D){
+        if(!GS_NO_PICTURE)negative_grey_add(effect==0x7D);
         return;
     }
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */

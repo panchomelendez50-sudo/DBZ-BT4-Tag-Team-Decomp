@@ -1804,7 +1804,8 @@ static void vk_frame_end(void) {
                     SDL_CopyGPUTextureToTexture(cp, &from, &to, w, h, 1, false);
                     SDL_EndGPUCopyPass(cp);
                     SDL_GenerateMipmapsForGPUTexture(cmd, sGradeCopy);
-                    {   /* the scene's average into the slow one (the first time: taken as it is) */
+                    if (d->mode[0] > 0 || sBalanceFresh) { /* the scene's average into the slow one (the first time: taken as it
+                           is); mi-version: not by a pass that does not use it (negative_grey_add), as gs_d3d11.cpp */
                         SDL_GPUColorTargetInfo bt;
                         SDL_GPUTextureSamplerBinding bs;
                         SDL_FColor k;

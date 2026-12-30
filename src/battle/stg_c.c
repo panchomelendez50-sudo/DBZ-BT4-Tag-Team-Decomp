@@ -731,9 +731,12 @@ void StgFx_DrawPost(void) {
     {   /* mi-version: negative1..3= in a fighter's mod.txt */
         extern s32 BtlNegative_IsOn(void);
         extern void Fade_DrawNegative(void);
+        extern void Port_GsMarker(s32 effect);
 
         if (BtlNegative_IsOn()) {
+            Port_GsMarker(0x7C); /* most of the colour out, before and after (gs_draw.c negative_grey_add) */
             Fade_DrawNegative();
+            Port_GsMarker(0x7D);
         }
     }
 #endif
