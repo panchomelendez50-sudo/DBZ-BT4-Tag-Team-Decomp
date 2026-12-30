@@ -2347,6 +2347,11 @@ void EftRushShot_Draw(s32 objId, EftTask *task, EftModel *model) {
     s32 part;
     s32 sub;
 
+#ifdef PORT
+    if (w->unk5D4[0] != 0 && !(w->flags & EFT_RUSHSHOT_CONNECTED)) {
+        return; /* mi-version: with shot_clones1..3= the set belongs to the hit sequence, nothing of it shows before */
+    }
+#endif
     Vec4_Copy(&pos, &w->pos);
     fast = w->flags & EFT_RUSHSHOT_FAST_END;
     end = w->flags & EFT_RUSHSHOT_END;
@@ -2709,6 +2714,12 @@ void EftRushShot_Update(EftTask *task) {
         } else if (EftShot_TestBits(arg->objId, 4)) {
             task->step = 0;
             w->flags |= EFT_RUSHSHOT_STARTED;
+#ifdef PORT
+            if (w->unk5D4[0] != 0) { /* thrown before the charge had shown them */
+                EftAim_GetDir(w, w->unk350, arg->objId);
+                w->flags |= EFT_RUSHSHOT_SUB;
+            }
+#endif
         }
     }
     if (w->flags & EFT_RUSHSHOT_STARTED) {
