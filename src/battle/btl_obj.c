@@ -1277,7 +1277,7 @@ BtlResSlot *BtlRes_AllocSlot(void) {
 #ifdef PORT
 /* The models kept for the whole battle (BtlRes_RequestKept) have slots of their own, numbered from BTL_RES_KEPT_FIRST, so
    that they take none of the twelve the techniques load into. */
-#define BTL_RES_KEPT_MAX 20 /* 9 partners per side and the 2 models of the teleports (btl_char_fx_c.c) */
+#define BTL_RES_KEPT_MAX 34 /* 16 partners per side and the 2 models of the teleports (btl_char_fx_c.c) */
 #define BTL_RES_KEPT_FIRST 100
 static BtlResSlot sKeptSlots[BTL_RES_KEPT_MAX];
 #endif
