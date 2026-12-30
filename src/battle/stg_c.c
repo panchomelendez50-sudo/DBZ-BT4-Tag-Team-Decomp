@@ -727,6 +727,16 @@ void StgFx_DrawPost(void) {
         GfxLens_DrawFull();
         ScrWarp_Update();
     }
+#ifdef PORT
+    {   /* mi-version: negative1..3= in a fighter's mod.txt */
+        extern s32 BtlNegative_IsOn(void);
+        extern void Fade_DrawNegative(void);
+
+        if (BtlNegative_IsOn()) {
+            Fade_DrawNegative();
+        }
+    }
+#endif
 }
 
 /* Fourth draw pass: the front tints, then releases finished tints. */

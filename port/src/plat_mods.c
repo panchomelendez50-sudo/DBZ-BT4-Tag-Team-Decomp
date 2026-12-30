@@ -185,6 +185,8 @@ typedef struct Mod {
     float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
     float shotClones[3][3];    /* shot_clones1..3=count,space,height: a shot of the 0x19D kind whose models are that many (2..7)
                                   copies of a fighter that home on the opponent one by one */
+    float negative[3][5];      /* negative1..3=a,b,c,d,e: in step 0..4 of the hit sequence of technique 1..3 each animation event
+                                  0x20000 shows the picture as a negative for that many frames (0 none, up to 120) */
     float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
                                   that tall and that far in front; for others the partner's model goes up or down to their
                                   hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
@@ -949,6 +951,16 @@ static void read_settings(Mod *m) {
             t[1] = c != NULL ? read_number(c + 1) : 10.0f;
             c = c != NULL ? strchr(c + 1, ',') : NULL;
             t[2] = c != NULL ? read_number(c + 1) : 0.0f;
+        } else if (strncmp(line, "negative", 8) == 0 && line[8] >= '1' && line[8] <= '3' && line[9] == '\0') {
+            float *t = m->negative[line[8] - '1'];
+            const char *c = v;
+            int j;
+            for (j = 0; j < 5; j++) {
+                float f = c != NULL ? read_number(c) : 0.0f;
+                t[j] = f > 0.0f ? (f > 120.0f ? 120.0f : f) : 0.0f;
+                c = c != NULL ? strchr(c, ',') : NULL;
+                c = c != NULL ? c + 1 : NULL;
+            }
         } else if (strncmp(line, "scene_fit", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
             float *t = m->sceneFit[line[9] - '1'];
             t[5] = 0.0f;
@@ -1123,6 +1135,10 @@ static void write_settings(const Mod *m) {
         }
         if (m->shotClones[k][0] > 0.0f) {
             fprintf(fp, "shot_clones%d=%g,%g,%g\n", k + 1, m->shotClones[k][0], m->shotClones[k][1], m->shotClones[k][2]);
+        }
+        if (m->negative[k][0] + m->negative[k][1] + m->negative[k][2] + m->negative[k][3] + m->negative[k][4] > 0.0f) {
+            fprintf(fp, "negative%d=%g,%g,%g,%g,%g\n", k + 1, m->negative[k][0], m->negative[k][1], m->negative[k][2],
+                    m->negative[k][3], m->negative[k][4]);
         }
         if (m->sceneFit[k][0] > 0.0f) {
             fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
@@ -14370,6 +14386,18 @@ int Port_SkinShotClones(int code, int n, float *space, float *height) {
     *space = m->shotClones[n][1];
     *height = m->shotClones[n][2];
     return (int)m->shotClones[n][0];
+}
+
+/* negative1..3=: frames of negative picture per event 0x20000 in step 0..4 of the hit sequence of technique n (0..2). */
+int Port_SkinNegative(int code, int n, int step) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2 || step < 0 || step > 4) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    return m != NULL ? (int)m->negative[n][step] : 0;
 }
 
 /* scene_fit1..3=: 1 with the six values of technique n (0..2). */

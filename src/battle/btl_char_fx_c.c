@@ -500,6 +500,12 @@ void BtlFx_UpdateAll(FxChr *chr) {
     BtlFx_SpawnReq6(chr);
     Heap_TagCheck(430+chr->player);
     BtlFx_UpdateScreenFilter(chr);
+#ifdef PORT
+    {
+        extern void BtlNegative_Update(FxChr *chr); /* mi-version */
+        BtlNegative_Update(chr);
+    }
+#endif
     Heap_TagCheck(440+chr->player);
     BtlFx_SpawnBurstReqC(chr);
     Heap_TagCheck(450+chr->player);
@@ -895,6 +901,9 @@ static void clashPartnerLoad(s32 side, s32 costume) {
     }
 }
 
+/* mi-version: negative1..3= of the fighter's mod.txt: frames left of the negative picture each side has asked for. */
+static s32 sNegative[2] = {0, 0};
+
 void BtlClashPartner_Preload(void) {
     extern s32 TagBattle_Active(void), BattleSide_GetStartCostume(s32 side), Port_SkinReachable(s32 skin, s32 *out, s32 max);
     extern s32 BattleSide_GetMemberCount(s32 side), BattleSide_GetMemberCostume(s32 side, s32 idx);
@@ -912,6 +921,7 @@ void BtlClashPartner_Preload(void) {
         sFlash[i].frames = 0;
         sLog[i].frames = 0;
     }
+    sNegative[0] = sNegative[1] = 0;
     for (side = 0; side < 2; side++) {
         for (i = 0; i < CLASH_KEPT; i++) {
             sClashRes[side][i] = -1;
@@ -1417,6 +1427,37 @@ s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
     FxChr *chr = BtlChar_FindByObjId(objId);
 
     return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
+}
+
+s32 BtlNegative_IsOn(void) {
+    return sNegative[0] > 0 || sNegative[1] > 0;
+}
+
+/* Once per frame and fighter: counts down and starts again at each event 0x20000 of a hit sequence. */
+void BtlNegative_Update(FxChr *chr) {
+    extern int Port_SkinNegative(int code, int n, int step);
+    s32 n;
+
+    if (chr->side < 0 || chr->side >= 2) {
+        return;
+    }
+    if (sNegative[chr->side] > 0) {
+        sNegative[chr->side]--;
+    }
+    if (!BtlObjAnim_TestEvent(BtlChar_GetObj(chr), 0x20000)) {
+        return;
+    }
+    for (n = 0; n < 3; n++) {
+        s32 step = BtlAnim_GetId(chr) - ((n + 2) * 0x22 + 0xC1 + 0x17);
+
+        if (step >= 0 && step < 5) {
+            s32 frames = Port_SkinNegative(BtlMember_GetActive(chr)[1], n, step);
+
+            if (frames > 0) {
+                sNegative[chr->side] = frames;
+            }
+        }
+    }
 }
 
 /* shot_clones1..3= of the fighter's mod.txt: how many clones technique `slot` throws (0 without it). */

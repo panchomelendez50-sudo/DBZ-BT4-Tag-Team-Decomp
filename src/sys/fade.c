@@ -51,6 +51,45 @@ void Fade_DrawRect(Fade *fade) {
     Dma_EndDirect(p);
 }
 
+#ifdef PORT
+/* mi-version: turns what is drawn so far into its negative: a white rectangle minus the picture (Cs - Cd). */
+void Fade_DrawNegative(void) {
+    u64 *p;
+    s32 i;
+
+    p = Dma_BeginDirect();
+    Gfx_PutDefaultEnv(&p);
+    p[0] = GIF_TAG(5, 0, 1);
+    p[1] = GIF_REG_AD;
+    p += 2;
+    p[0] = 0x30000; /* alpha and depth tests always pass */
+    p[1] = GS_TEST_1;
+    p += 2;
+    p[0] = GS_SET_ZBUF(0xE0, GS_PSMZ24, 1); /* no depth writes */
+    p[1] = GS_ZBUF_1;
+    p += 2;
+    p[0] = 0xA4 | (0x80ULL << 32); /* (Cs - Cd) * 0x80 / 0x80 + 0 */
+    p[1] = GS_ALPHA_1;
+    p += 2;
+    p[0] = 0x46; /* sprite, alpha blended */
+    p[1] = GS_PRIM;
+    p += 2;
+    p[0] = 0x80FFFFFFULL | (0x3F800000ULL << 32);
+    p[1] = GS_RGBAQ;
+    p += 2;
+    p[0] = GIF_TAG_EX(FADE_STRIPS, 1, GIF_FLG_REGLIST, 2);
+    p[1] = GS_REG_XYZ2 | (GS_REG_XYZ2 << 4);
+    p += 2;
+    for (i = 0; i < FADE_STRIPS; i++) {
+        p[0] = ((i * 32 + FADE_X) << 4) | ((FADE_Y << 4) << 16);
+        p[1] = GS_SET_XYZ((i * 32 + FADE_X + 32) << 4, (FADE_Y + FADE_H) << 4, 0);
+        p += 2;
+    }
+    Gfx_PutDefaultEnv(&p); /* the subtraction must not reach what is drawn next */
+    Dma_EndDirect(p);
+}
+#endif
+
 /* Turns a slot off and stops its ramp. */
 void FadeSlot_Reset(Fade *fade) {
     fade->flags = 0;
