@@ -777,9 +777,9 @@ void BtlPartner_Attach(FxChr *chr, s32 res, s32 objId) {
  * The same partner throws the opponent once a grab has connected (action 0xB7) if its model has motions 3 / 4: they
  * follow the fighter's own 0x96 / 0x98 frame by frame (the opponent hangs on the fighter's node 52).
  */
-#define CLASH_KEPT 3 /* partners per side: the rest of the 12 resource slots are the techniques' */
-static s32 sClashRes[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}};  /* resource slot */
-static s32 sClashFile[2][CLASH_KEPT] = {{-1, -1, -1}, {-1, -1, -1}}; /* the model file in it */
+#define CLASH_KEPT 9 /* partners per side, for its whole team and every form (in slots of their own: BtlRes_RequestKept) */
+static s32 sClashRes[2][CLASH_KEPT] = {{-1, -1, -1, -1, -1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1}};  /* resource slot */
+static s32 sClashFile[2][CLASH_KEPT] = {{-1, -1, -1, -1, -1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1}}; /* the model file in it */
 static s32 sThrowMotion[2] = {-1, -1}; /* the throw motion being played, -1 = none */
 
 static s32 clashPartnerKept(s32 side, s32 res) {
@@ -831,6 +831,7 @@ static void clashPartnerLoadFile(s32 side, s32 file) {
             return;
         }
     }
+    printf("bt4: partner model %x of side %d left out: no room\n", file, side + 1);
 }
 
 /*

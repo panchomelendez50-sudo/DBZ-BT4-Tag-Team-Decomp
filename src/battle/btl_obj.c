@@ -1274,11 +1274,25 @@ BtlResSlot *BtlRes_AllocSlot(void) {
     return NULL;
 }
 
+#ifdef PORT
+/* The models kept for the whole battle (BtlRes_RequestKept) have slots of their own, numbered from BTL_RES_KEPT_FIRST, so
+   that they take none of the twelve the techniques load into. */
+#define BTL_RES_KEPT_MAX 20 /* 9 partners per side and the 2 models of the teleports (btl_char_fx_c.c) */
+#define BTL_RES_KEPT_FIRST 100
+static BtlResSlot sKeptSlots[BTL_RES_KEPT_MAX];
+#endif
+
 /* Finds a heap slot by number. */
 BtlResSlot *BtlRes_FindSlot(s32 number) {
     BtlResSlot *slot = BtlRes_GetWork()->slots;
     s32 i;
 
+#ifdef PORT
+    if (number >= BTL_RES_KEPT_FIRST) {
+        i = number - BTL_RES_KEPT_FIRST;
+        return i < BTL_RES_KEPT_MAX && (sKeptSlots[i].flags & BTL_RES_SLOT_USED) ? &sKeptSlots[i] : NULL;
+    }
+#endif
     for (i = 0; i < BTL_RES_SLOT_MAX; i++) {
         if (slot->number == number) {
             return slot;
@@ -1444,6 +1458,9 @@ void BtlRes_Init(s32 prealloc) {
 
     BtlRes_TagDiscardReload();
     memset(res, 0, sizeof(BtlResWork));
+#ifdef PORT
+    memset(sKeptSlots, 0, sizeof(sKeptSlots)); /* (given back by BtlRes_Term) */
+#endif
     res->prealloc = prealloc;
     if (prealloc != 0) {
         for (i = 0; i < 3; i++) {
@@ -1486,6 +1503,11 @@ void BtlRes_Term(void) {
     for (i = 0; i < BTL_RES_SLOT_MAX; i++) {
         BtlRes_Free(res->slots[i].number);
     }
+#ifdef PORT
+    for (i = 0; i < BTL_RES_KEPT_MAX; i++) {
+        BtlRes_Free(BTL_RES_KEPT_FIRST + i);
+    }
+#endif
     slot = res->fixed;
     for (i = 0; i < BTL_RES_FIXED_MAX; i++) {
         if (slot->file[1].buf != NULL) {
@@ -1531,12 +1553,21 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1) {
 }
 
 #ifdef PORT
-/* A heap slot with one model in the port's own memory, beside the game's heap (a model kept for the whole battle). */
+/* A kept slot with one model in the port's own memory, beside the game's heap (a model kept for the whole battle). */
 s32 BtlRes_RequestKept(s32 model) {
     extern unsigned Port_GameBigAlloc(int size);
-    BtlResSlot *slot = BtlRes_AllocSlot();
+    BtlResSlot *slot = NULL;
     BtlResFile *file;
+    s32 i;
 
+    for (i = 0; i < BTL_RES_KEPT_MAX && slot == NULL; i++) {
+        if (!(sKeptSlots[i].flags & BTL_RES_SLOT_USED)) {
+            slot = &sKeptSlots[i];
+            memset(slot, 0, sizeof(*slot));
+            slot->flags = BTL_RES_SLOT_USED;
+            slot->number = BTL_RES_KEPT_FIRST + i;
+        }
+    }
     if (slot == NULL) {
         return -1;
     }
@@ -1572,6 +1603,11 @@ BtlResSlot *BtlRes_GetSlot(s32 number) {
     BtlResSlot *slot;
     s32 i;
 
+#ifdef PORT
+    if (number >= BTL_RES_KEPT_FIRST) {
+        return BtlRes_FindSlot(number);
+    }
+#endif
     if (res->prealloc != 0) {
         slot = res->fixed;
         for (i = 0; i < BTL_RES_FIXED_MAX; i++) {

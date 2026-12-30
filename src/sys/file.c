@@ -355,13 +355,11 @@ void *File_Request(s32 id, void *buf) {
 
     req = (FileReq *)List_PopFront(&queue->free);
     if(req==NULL){
-        extern s32 TagBattle_Count(void);
-        /* More than two models can exhaust the original request descriptors.
-           Complete the queued batch before reusing a descriptor. */
-        if(TagBattle_Active()){
-            while(!File_UpdateRequests()){}
-            req=(FileReq *)List_PopFront(&queue->free);
-        }
+        /* More than two models (TAG battles, the partners of a whole team) can
+           exhaust the original request descriptors. Complete the queued batch
+           before reusing a descriptor. */
+        while(!File_UpdateRequests()){}
+        req=(FileReq *)List_PopFront(&queue->free);
     }
     if(req==NULL){extern int printf(const char *,...);extern void exit(int);printf("file request descriptors exhausted\n");exit(4);}
     req->flags = flags;
