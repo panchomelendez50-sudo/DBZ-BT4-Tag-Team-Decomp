@@ -1773,6 +1773,9 @@ void EftObjTechMgr_Reset(EftKTask *task) {
 /* ---- "rush shot" module, first helpers ---- */
 
 /* Adds this frame's hit record for the shot body. */
+#ifdef PORT
+static void rushShotCloneHits(EftKTask *task, f32 size);
+#endif
 void EftRushShot_AddHitRecord(EftKTask *task) {
     EftRushShot *w = task->work;
     EftKHitRec *rec = EftHit_GetNew();
@@ -1814,9 +1817,15 @@ void EftRushShot_AddHitRecord(EftKTask *task) {
         if (w->mode == 1 && BtlFallShot_Get(w->src->objId, w->src->slot, &from, &release)) {
             rec->flags |= 0x40; /* EFT_HIT_FLAG_NEVER */
         }
+        if (w->unk5D4[0] != 0) {
+            rec->flags |= 0x40; /* clones (shot_clones1..3=) go through the stage and its objects */
+        }
     }
 #endif
     EftHit_Add(rec);
+#ifdef PORT
+    rushShotCloneHits(task, size);
+#endif
 }
 
 /* Creates the swarm's model objects from the manager's model pack, hidden. */
@@ -1837,6 +1846,141 @@ void EftRushShot_CreateModels(EftKTask *task) {
     }
 }
 
+#ifdef PORT
+/* mi-version: shot_clones1..3= in the mod.txt: the models of a 0x19D shot are that many copies of a fighter instead of
+   rocks. They wait in a row in front of the fighter (animation 0 once, then 1), leave one after the other when the shot
+   does (animation 2) and each one homes on the opponent by itself; what they miss they fly past. The shot itself is the
+   first of them. Of each EftRushShotObj: center = position, offset = where it was a frame ago, drift = direction,
+   model.flags 1 placed, 2 flying; w->unk5D4[0] = how many. No rand(): the same on both sides online. */
+static void rushShotCloneHits(EftKTask *task, f32 size) {
+    EftRushShot *w = task->work;
+    s32 i;
+
+    for (i = 1; i < w->unk5D4[0]; i++) {
+        EftRushShotObj *o = &w->objs[i];
+        EftKHitRec *rec;
+        void *a;
+        void *b;
+
+        if (!(o->model.flags & 2)) {
+            continue;
+        }
+        rec = EftHit_GetNew();
+        rec->shape = w->body;
+        Vec4_Copy((Vec4 *)&rec->shape.pos, &o->center);
+        Vec4_Copy((Vec4 *)&rec->shape.prev, &o->offset);
+        Vec3_Scale((Vec4 *)&rec->shape.vel, &o->drift, w->src->def->speed);
+        rec->task = task;
+        rec->src = w->src;
+        rec->flags |= 0x40; /* EFT_HIT_FLAG_NEVER */
+        a = EftHitArena_AllocSphere();
+        b = EftHitArena_AllocSphere();
+        ColSphere_Set(a, &o->center, size);
+        ColSphere_Set(b, &o->offset, size);
+        EftHit_SetShapeSpheres(rec, a, b);
+        EftHit_Add(rec);
+    }
+}
+
+static s32 rushShotCloneModels(EftRushShot *w) {
+    extern s32 BtlShotClones_Get(s32 objId, s32 slot, f32 *space, f32 *height);
+    extern s32 EftObj_IsAnimPlaying(s32 id);
+    extern void EftObj_PlayAnim(s32 id, s32 anim, s32 mode);
+    s32 n = w->unk5D4[0];
+    s32 objId = w->src->objId;
+    f32 space;
+    f32 height;
+    Vec4 own;
+    Vec4 fwd;
+    s32 i;
+
+    if (n == 0 || !BtlShotClones_Get(objId, w->src->slot, &space, &height)) {
+        return 0;
+    }
+    BtlCharApi_GetNodePos(objId, 0x11, &own);
+    Vec4_Set(&fwd, w->dir.x, 0.0f, w->dir.z, 1.0f);
+    if (fwd.x * fwd.x + fwd.z * fwd.z < 0.0001f) {
+        fwd.z = 1.0f;
+    }
+    Vec3_Normalize(&fwd, &fwd);
+    for (i = 0; i < n; i++) {
+        EftRushShotObj *o = &w->objs[i];
+        f32 side = ((f32)(i / 2) + 0.5f) * ((i & 1) ? 1.0f : -1.0f); /* the two in the middle first */
+        Mtx44 m;
+        Vec4 d;
+        Vec4 ofs;
+        s32 anim = -1;
+
+        if (w->flags & 0x800) { /* the hit sequence has begun: its own clones take over */
+            EftObj_SetVisible(o->model.objId, 0);
+            continue;
+        }
+        if (!(o->model.flags & 1)) {
+            o->delay = (f32)(i * 5);
+            o->model.flags |= 1;
+            anim = 0;
+        }
+        if (!(w->flags & 0x40000)) {
+            f32 ahead = space * (i < 2 ? 1.5f : 1.1f);
+
+            o->center.x = own.x + fwd.x * ahead + fwd.z * side * space;
+            o->center.y = own.y;
+            o->center.z = own.z + fwd.z * ahead - fwd.x * side * space;
+            o->center.w = 1.0f;
+            Vec4_Copy(&o->offset, &o->center);
+            Vec4_Copy(&o->drift, &fwd);
+        } else if (!(o->model.flags & 2)) {
+            if (o->delay > 0.0f) {
+                o->delay -= 1.0f;
+            } else {
+                o->drift.x = w->dir.x + fwd.z * side * 0.2f; /* they leave a little apart and close in on the opponent */
+                o->drift.y = w->dir.y;
+                o->drift.z = w->dir.z - fwd.x * side * 0.2f;
+                o->drift.w = 1.0f;
+                Vec3_Normalize(&o->drift, &o->drift);
+                o->model.flags |= 2;
+                anim = 2;
+            }
+        }
+        if (o->model.flags & 2) {
+            Vec4 step;
+
+            Vec4_Copy(&o->offset, &o->center);
+            if (w->src->def->homing > 0.0f) {
+                EftAim_Home(&o->drift, &o->center, &o->drift, objId, w->src->def->speed, w->src->def->homing);
+            }
+            Vec3_Scale(&step, &o->drift, w->src->def->speed);
+            Vec3_Add(&o->center, &o->center, &step);
+            o->center.w = 1.0f;
+            if (i == 0) {
+                Vec4_Copy((Vec4 *)&w->body.pos, &o->center);
+                Vec4_Copy((Vec4 *)&w->body.prev, &o->offset);
+                Vec4_Copy((Vec4 *)&w->body.vel, &step);
+                Vec4_Copy(&w->dir, &o->drift);
+            }
+        } else if (o->model.unk36 == 0 && !EftObj_IsAnimPlaying(o->model.objId)) {
+            anim = 1;
+        }
+        if (anim >= 0) {
+            EftObj_PlayAnim(o->model.objId, anim, anim == 0 ? 1 : 2);
+            o->model.unk36 = anim;
+        }
+        Mtx_StoreIdentity(&m);
+        Vec3_Clamp(&d, &o->drift, -1.0f, 1.0f);
+        Mtx_RotateX(&m, &m, EftMath_WrapAngle(Mathf_Asin(d.y)));
+        Mtx_RotateY(&m, &m, EftMath_WrapAngle(atan2f(d.x, d.z) + 3.14159265f));
+        Vec4_Set(&ofs, 0.0f, height, 0.0f, 1.0f); /* from the clone's chest to the origin of its model */
+        Mtx_MulVec4(&ofs, &m, &ofs);
+        Vec3_Add(&ofs, &ofs, &o->center);
+        ofs.w = 1.0f;
+        Mtx_Translate(&m, &m, &ofs);
+        EftObj_SetMtx(o->model.objId, &m);
+        EftObj_SetVisible(o->model.objId, 1);
+    }
+    return 1;
+}
+#endif
+
 /* Places the swarm's models every frame. Mode 1: each model hovers around the centre (bobbing, spinning, sinking),
    and once the shot is released (flag 0x40000) follows it after its own delay; other modes: all models sit on the
    shot's head, turned along its direction. Appearance only, but it draws from libc rand(). */
@@ -1850,6 +1994,11 @@ void EftRushShot_UpdateModels(EftKTask *task) {
     s32 i;
     EftRushShot *w = task->work;
 
+#ifdef PORT
+    if (rushShotCloneModels(w)) {
+        return;
+    }
+#endif
     Mtx_StoreIdentity(&base);
     for (i = 0; i < w->count; i++) {
         EftRushShotObj *o = &w->objs[i];
@@ -2298,6 +2447,19 @@ void EftRushShot_Init(EftTask *task, EftTechArg *arg) {
     }
     if (mgr->sub[0] != NULL) {
         w->subCount = 7;
+#ifdef PORT
+        if (w->type == 1) { /* mi-version: shot_clones1..3= */
+            extern s32 BtlShotClones_Get(s32 objId, s32 slot, f32 *space, f32 *height);
+            f32 space;
+            f32 height;
+            s32 n = BtlShotClones_Get(arg->objId, arg->slot, &space, &height);
+
+            if (n > 0) {
+                w->subCount = n;
+                w->unk5D4[0] = (u8)n;
+            }
+        }
+#endif
         EftRushShot_CreateModels(task);
     }
     if (arg->slot >= 2) {

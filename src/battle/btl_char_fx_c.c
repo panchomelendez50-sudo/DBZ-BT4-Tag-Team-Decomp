@@ -1419,6 +1419,15 @@ s32 BtlFallShot_Get(s32 objId, s32 slot, f32 *from, f32 *release) {
     return chr != NULL && Port_SkinFallFrom(BtlMember_GetActive(chr)[1], slot - 2, from, release);
 }
 
+/* shot_clones1..3= of the fighter's mod.txt: how many clones technique `slot` throws (0 without it). */
+s32 BtlShotClones_Get(s32 objId, s32 slot, f32 *space, f32 *height) {
+    extern FxChr *BtlChar_FindByObjId(s32 objId);
+    extern int Port_SkinShotClones(int code, int n, float *space, float *height);
+    FxChr *chr = BtlChar_FindByObjId(objId);
+
+    return chr != NULL ? Port_SkinShotClones(BtlMember_GetActive(chr)[1], slot - 2, space, height) : 0;
+}
+
 /* fall_break1..3= of the fighter's mod.txt, 0 without it. */
 f32 BtlFallShot_BreakRadius(s32 objId, s32 slot) {
     extern FxChr *BtlChar_FindByObjId(s32 objId);

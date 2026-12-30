@@ -183,6 +183,8 @@ typedef struct Mod {
     float fallBreak[3];        /* fall_break1..3=distance[,start]: in the hit sequence of that shot or throw, the animation
                                   event 0x4000 breaks every breakable stage object that near the opponent, all at once */
     float fallBreakStart[3];   /* and the second step of the sequence those `start` near the attacker */
+    float shotClones[3][3];    /* shot_clones1..3=count,space,height: a shot of the 0x19D kind whose models are that many (2..7)
+                                  copies of a fighter that home on the opponent one by one */
     float sceneFit[3][6];      /* scene_fit1..3=height,distance,from,to,back[,hips]: the hit sequence of a throw made for an opponent
                                   that tall and that far in front; for others the partner's model goes up or down to their
                                   hands (not between the frames `to` and `back`) and the camera of the shot from..to scales */
@@ -939,6 +941,14 @@ static void read_settings(Mod *m) {
             float f = read_number(v), r = c != NULL ? read_number(c + 1) : 0.0f;
             m->fallBreak[line[10] - '1'] = f > 0.0f ? (f > 3000.0f ? 3000.0f : f) : 0.0f;
             m->fallBreakStart[line[10] - '1'] = r > 0.0f ? (r > 3000.0f ? 3000.0f : r) : 0.0f;
+        } else if (strncmp(line, "shot_clones", 11) == 0 && line[11] >= '1' && line[11] <= '3' && line[12] == '\0') {
+            float *t = m->shotClones[line[11] - '1'];
+            const char *c = strchr(v, ',');
+            float f = read_number(v);
+            t[0] = f >= 2.0f ? (f > 7.0f ? 7.0f : f) : 0.0f;
+            t[1] = c != NULL ? read_number(c + 1) : 10.0f;
+            c = c != NULL ? strchr(c + 1, ',') : NULL;
+            t[2] = c != NULL ? read_number(c + 1) : 0.0f;
         } else if (strncmp(line, "scene_fit", 9) == 0 && line[9] >= '1' && line[9] <= '3' && line[10] == '\0') {
             float *t = m->sceneFit[line[9] - '1'];
             t[5] = 0.0f;
@@ -1110,6 +1120,9 @@ static void write_settings(const Mod *m) {
             fprintf(fp, "fall_break%d=%g,%g\n", k + 1, m->fallBreak[k], m->fallBreakStart[k]);
         } else if (m->fallBreak[k] > 0.0f) {
             fprintf(fp, "fall_break%d=%g\n", k + 1, m->fallBreak[k]);
+        }
+        if (m->shotClones[k][0] > 0.0f) {
+            fprintf(fp, "shot_clones%d=%g,%g,%g\n", k + 1, m->shotClones[k][0], m->shotClones[k][1], m->shotClones[k][2]);
         }
         if (m->sceneFit[k][0] > 0.0f) {
             fprintf(fp, "scene_fit%d=%g,%g,%g,%g,%g,%g\n", k + 1, m->sceneFit[k][0], m->sceneFit[k][1], m->sceneFit[k][2],
@@ -14340,6 +14353,23 @@ int Port_SkinFallBreak(int code, int n) {
     ensure();
     m = skin_mod((code - 8) / 4);
     return m != NULL && m->fallBreak[n] > 0.0f ? (int)(m->fallBreak[n] * 1000.0f) : 0;
+}
+
+/* shot_clones1..3=: how many clones technique n (0..2) throws, the space between them and the height of their chest. */
+int Port_SkinShotClones(int code, int n, float *space, float *height) {
+    Mod *m;
+
+    if (code < 8 || n < 0 || n > 2) {
+        return 0;
+    }
+    ensure();
+    m = skin_mod((code - 8) / 4);
+    if (m == NULL || !(m->shotClones[n][0] > 0.0f)) {
+        return 0;
+    }
+    *space = m->shotClones[n][1];
+    *height = m->shotClones[n][2];
+    return (int)m->shotClones[n][0];
 }
 
 /* scene_fit1..3=: 1 with the six values of technique n (0..2). */
